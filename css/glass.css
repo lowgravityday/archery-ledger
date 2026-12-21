@@ -1,0 +1,370 @@
+/* Glass: clean, bright and modern. Soft white cards, frosted bars, one
+   electric-blue accent, big bold numbers. Applies with <body data-theme="glass">. */
+
+body[data-theme=glass] {
+  --night: #f3f4f7;
+  --ink: #0b0d12;
+  --ink-soft: #6b7280;
+  --parch: #0b0d12;
+  --parch-2: #4b5563;
+  --parch-edge: rgba(15, 23, 42, 0.1);
+  --gold: #0a6cff;
+  --gold-hi: #0a6cff;
+  --gold-lo: #0a6cff;
+  --moss: #eef3ff;
+  --moss-hi: #e3ecff;
+  --crimson: #dc2626;
+  --crimson-hi: #ef4444;
+  --line: rgba(15, 23, 42, 0.08);
+  --card: #ffffff;
+
+  --display: 'Inter', -apple-system, 'SF Pro Display', sans-serif;
+  --heading: 'Inter', -apple-system, 'SF Pro Display', sans-serif;
+  --body: 'Inter', -apple-system, 'SF Pro Text', sans-serif;
+
+  background: var(--night);
+  color: var(--ink);
+  font-size: 16px;
+  line-height: 1.4;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Soft colour wash behind everything, so the frosted bars have something to blur. */
+body[data-theme=glass] .forest {
+  background:
+    radial-gradient(circle at 12% 4%, rgba(10, 108, 255, 0.14), transparent 40%),
+    radial-gradient(circle at 95% 22%, rgba(124, 58, 237, 0.10), transparent 38%),
+    radial-gradient(circle at 50% 110%, rgba(5, 150, 105, 0.07), transparent 45%),
+    #f3f4f7;
+}
+body[data-theme=glass] .forest::after { display: none; }
+body[data-theme=glass] #app.full { background: #eef0f4; }
+
+/* ---------- Frosted header ---------- */
+body[data-theme=glass] .banner {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  text-align: center;
+  padding: calc(var(--safe-top) + 10px) 56px 10px;
+  background: rgba(255, 255, 255, 0.72);
+  backdrop-filter: saturate(180%) blur(20px);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+  border-bottom: 1px solid var(--line);
+  box-shadow: none;
+}
+body[data-theme=glass] .banner .crest { display: none; }
+body[data-theme=glass] .banner h1 {
+  font-family: var(--heading);
+  font-weight: 650;
+  font-size: 17px;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+  text-shadow: none;
+}
+body[data-theme=glass] .banner-sub { font-style: normal; font-size: 13px; color: var(--ink-soft); opacity: 1; margin-top: 1px; }
+body[data-theme=glass] .banner-back { color: var(--gold); font-size: 34px; top: calc(var(--safe-top) + 4px); }
+
+/* The home screen gets a big, left-aligned title instead. */
+body[data-theme=glass] .banner.big {
+  position: relative;
+  text-align: left;
+  padding: calc(var(--safe-top) + 28px) 22px 6px;
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border-bottom: none;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+}
+body[data-theme=glass] .banner.big .crest { display: block; width: 44px; margin: 0; grid-column: 2; grid-row: 1 / span 2; filter: drop-shadow(0 6px 14px rgba(10, 108, 255, 0.35)); }
+body[data-theme=glass] .banner.big h1 { font-family: var(--display); font-weight: 800; font-size: 34px; letter-spacing: -0.03em; grid-column: 1; }
+body[data-theme=glass] .banner.big .banner-sub { grid-column: 1; font-size: 15px; }
+
+/* ---------- Cards ---------- */
+body[data-theme=glass] .page { gap: 14px; padding-top: 16px; }
+body[data-theme=glass] .parchment {
+  color: var(--ink);
+  background: var(--card);
+  border: 1px solid rgba(15, 23, 42, 0.05);
+  border-radius: 20px;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 8px 24px rgba(15, 23, 42, 0.06);
+  padding: 18px;
+  outline: none;
+}
+body[data-theme=glass] .hero { text-align: left; align-items: stretch; padding: 22px 20px; }
+body[data-theme=glass] .hero h2,
+body[data-theme=glass] .entry-body b,
+body[data-theme=glass] .target-card b,
+body[data-theme=glass] .parchment h4,
+body[data-theme=glass] .sheet h3 {
+  font-family: var(--heading);
+  font-weight: 700;
+  color: var(--ink);
+  letter-spacing: -0.01em;
+  text-transform: none;
+}
+body[data-theme=glass] .hero h2 { font-size: 26px; font-weight: 800; letter-spacing: -0.025em; }
+body[data-theme=glass] .eyebrow {
+  font-family: var(--body);
+  font-weight: 600;
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  color: var(--gold);
+}
+body[data-theme=glass] .muted,
+body[data-theme=glass] .entry-body small { color: var(--ink-soft); }
+body[data-theme=glass] .entry-body small { font-size: 14px; }
+body[data-theme=glass] .entry-body .stat { color: var(--ink); }
+body[data-theme=glass] .entry-body .stat b,
+body[data-theme=glass] .live b { font-family: var(--body); font-weight: 700; color: var(--ink); font-size: 1em; }
+body[data-theme=glass] .lede,
+body[data-theme=glass] .empty { font-style: normal; color: var(--ink-soft); }
+
+/* Section titles: plain, bold, left-aligned. */
+body[data-theme=glass] .rule {
+  margin: 14px 4px -4px;
+  justify-content: flex-start;
+  font-family: var(--heading);
+  font-weight: 700;
+  font-size: 20px;
+  letter-spacing: -0.02em;
+  text-transform: none;
+  color: var(--ink);
+}
+body[data-theme=glass] .rule::before,
+body[data-theme=glass] .rule::after { display: none; }
+
+/* ---------- Buttons ---------- */
+body[data-theme=glass] .btn {
+  border-radius: 14px;
+  font-family: var(--body);
+  font-weight: 600;
+  font-size: 16px;
+  letter-spacing: -0.005em;
+  text-transform: none;
+  min-height: 48px;
+}
+body[data-theme=glass] .btn.big { min-height: 54px; font-size: 17px; }
+body[data-theme=glass] .btn.gold {
+  color: #fff;
+  background: linear-gradient(180deg, #2a80ff, #0a6cff);
+  border: none;
+  box-shadow: 0 6px 16px rgba(10, 108, 255, 0.3);
+  text-shadow: none;
+}
+body[data-theme=glass] .btn.moss {
+  color: var(--gold);
+  background: #e9f1ff;
+  border: none;
+  box-shadow: none;
+}
+body[data-theme=glass] .btn.crimson { color: #fff; background: var(--crimson); border: none; box-shadow: 0 6px 16px rgba(220, 38, 38, 0.28); }
+body[data-theme=glass] .btn.plain,
+body[data-theme=glass] .parchment .btn.plain {
+  color: var(--ink);
+  background: rgba(15, 23, 42, 0.05);
+  border: none;
+}
+body[data-theme=glass] .btn.danger { color: var(--crimson); background: rgba(220, 38, 38, 0.08); border: none; }
+body[data-theme=glass] .danger-text { color: var(--crimson) !important; }
+body[data-theme=glass] .btn:active:not(:disabled) { transform: scale(0.98); filter: none; }
+
+body[data-theme=glass] .tiles { gap: 12px; }
+body[data-theme=glass] .tile {
+  align-items: flex-start;
+  text-align: left;
+  padding: 16px;
+  border-radius: 20px;
+  color: var(--ink);
+  background: var(--card);
+  border: 1px solid rgba(15, 23, 42, 0.05);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 8px 24px rgba(15, 23, 42, 0.06);
+}
+body[data-theme=glass] .tile .glyph {
+  display: grid; place-items: center;
+  width: 36px; height: 36px; margin-bottom: 8px;
+  border-radius: 10px;
+  font-size: 20px;
+  color: #fff;
+  background: linear-gradient(135deg, #3d8bff, #5b3df5);
+}
+body[data-theme=glass] .tile b { font-family: var(--heading); font-weight: 700; font-size: 16px; letter-spacing: -0.01em; }
+body[data-theme=glass] .tile small { color: var(--ink-soft); font-size: 13px; }
+
+/* ---------- Lists ---------- */
+body[data-theme=glass] .chronicle { gap: 10px; }
+body[data-theme=glass] .entry,
+body[data-theme=glass] .end-row { padding: 12px 14px; }
+body[data-theme=glass] .entry canvas { box-shadow: none; }
+body[data-theme=glass] .end-row img,
+body[data-theme=glass] .end-row .noimg { border-radius: 12px; box-shadow: none; background: #eef0f4; }
+body[data-theme=glass] .chev { color: #c0c4cc; font-size: 24px; }
+body[data-theme=glass] .flyer-tag { color: var(--crimson); }
+body[data-theme=glass] .pin-row {
+  color: var(--ink-soft);
+  background: rgba(10, 108, 255, 0.06);
+  border-left: none;
+  border-radius: 14px;
+  padding: 10px 14px;
+}
+body[data-theme=glass] .pin-row b { color: var(--gold); font-family: var(--body); font-weight: 700; letter-spacing: 0; }
+body[data-theme=glass] .pin-row i { color: var(--ink); font-style: normal; }
+body[data-theme=glass] .pin-row .flag { color: var(--gold); }
+body[data-theme=glass] .foot { color: #c0c4cc; }
+body[data-theme=glass] .foot button { color: var(--gold); font-family: var(--body); font-weight: 600; letter-spacing: 0; }
+
+/* ---------- Forms ---------- */
+body[data-theme=glass] .field > span:first-child {
+  font-family: var(--body);
+  font-weight: 600;
+  font-size: 13px;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--ink-soft);
+}
+body[data-theme=glass] .field.row > span:first-child { color: var(--ink); font-size: 16px; font-weight: 500; }
+body[data-theme=glass] input[type=text],
+body[data-theme=glass] input[type=number],
+body[data-theme=glass] input[type=datetime-local],
+body[data-theme=glass] select,
+body[data-theme=glass] textarea {
+  border-radius: 12px;
+  border: 1px solid transparent;
+  background: #f1f3f6;
+  color: var(--ink);
+  box-shadow: none;
+  font-family: var(--body);
+  font-size: 16px;
+}
+body[data-theme=glass] input:focus,
+body[data-theme=glass] select:focus,
+body[data-theme=glass] textarea:focus { outline: none; background: #fff; border-color: var(--gold); box-shadow: 0 0 0 4px rgba(10, 108, 255, 0.15); }
+body[data-theme=glass] select {
+  background-image: linear-gradient(45deg, transparent 50%, var(--ink-soft) 50%), linear-gradient(135deg, var(--ink-soft) 50%, transparent 50%);
+  background-position: calc(100% - 18px) 50%, calc(100% - 12px) 50%;
+  background-size: 6px 6px;
+  background-repeat: no-repeat;
+}
+body[data-theme=glass] .check input { accent-color: var(--gold); }
+
+/* Chips: an iOS-style segmented look. */
+body[data-theme=glass] .chip,
+body[data-theme=glass] .filters .chip,
+body[data-theme=glass] .fpanel .chip {
+  border-radius: 10px;
+  font-family: var(--body);
+  font-weight: 500;
+  font-size: 14px;
+  color: var(--ink);
+  background: rgba(15, 23, 42, 0.05);
+  border: 1px solid transparent;
+}
+body[data-theme=glass] .chip.on,
+body[data-theme=glass] .filters .chip.on,
+body[data-theme=glass] .fpanel .chip.on {
+  color: #fff;
+  background: var(--gold);
+  border-color: transparent;
+  box-shadow: 0 3px 10px rgba(10, 108, 255, 0.28);
+}
+body[data-theme=glass] .filters .chip { background: rgba(255, 255, 255, 0.8); border-color: rgba(15, 23, 42, 0.06); }
+body[data-theme=glass] .filters .check { color: var(--ink-soft); }
+
+body[data-theme=glass] .target-card.on { outline: 2px solid var(--gold); outline-offset: 0; }
+body[data-theme=glass] .target-card small { color: var(--ink-soft); }
+body[data-theme=glass] .preview canvas,
+body[data-theme=glass] .target-card canvas { border-radius: 8px; box-shadow: 0 2px 8px rgba(15, 23, 42, 0.12); }
+body[data-theme=glass] .stepper button { border: none; background: rgba(15, 23, 42, 0.06); color: var(--gold); font-weight: 600; }
+body[data-theme=glass] .stepper b { font-family: var(--body); font-weight: 700; }
+body[data-theme=glass] .swatch { box-shadow: 0 0 0 2px #fff, 0 0 0 3px rgba(15, 23, 42, 0.08); }
+body[data-theme=glass] .swatch.flyer { background: #fff; box-shadow: 0 0 0 2px var(--crimson); }
+
+/* ---------- Charts and numbers ---------- */
+body[data-theme=glass] .plots canvas,
+body[data-theme=glass] .multiples canvas,
+body[data-theme=glass] #heat,
+body[data-theme=glass] .trend canvas { border-radius: 14px; box-shadow: inset 0 0 0 1px var(--line); }
+body[data-theme=glass] .plots canvas,
+body[data-theme=glass] .multiples canvas,
+body[data-theme=glass] #heat { box-shadow: 0 0 0 1px var(--line); }
+body[data-theme=glass] figcaption { font-style: normal; font-size: 13px; color: var(--ink-soft); }
+body[data-theme=glass] .multiples figcaption { color: var(--ink); font-weight: 500; }
+body[data-theme=glass] .legend { color: var(--ink-soft); font-size: 13px; }
+body[data-theme=glass] .legend .flagkey { color: var(--gold); }
+body[data-theme=glass] .ramp { color: var(--ink-soft); font-size: 12.5px; }
+body[data-theme=glass] .ramp i { box-shadow: none; background-color: #f1f3f6; }
+body[data-theme=glass] .parchment h4 { font-size: 16px; text-align: left; margin-top: 6px; }
+body[data-theme=glass] .tip {
+  font-size: 13px;
+  color: #fff;
+  background: rgba(11, 13, 18, 0.88);
+  border: none;
+  border-radius: 10px;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+/* Big, bold numbers, like a fitness app. */
+body[data-theme=glass] .stats { gap: 14px; }
+body[data-theme=glass] .stats div { border-top: none; padding: 12px 14px; border-radius: 14px; background: #f6f7f9; }
+body[data-theme=glass] .stats dt { font-family: var(--body); font-weight: 600; font-size: 12px; letter-spacing: 0; text-transform: none; color: var(--ink-soft); }
+body[data-theme=glass] .stats dd {
+  font-family: var(--display);
+  font-weight: 800;
+  font-size: 21px;
+  letter-spacing: -0.03em;
+  line-height: 1.15;
+  color: var(--ink);
+}
+body[data-theme=glass] .stats dd small { font-weight: 500; font-size: 12.5px; letter-spacing: 0; color: var(--ink-soft); }
+body[data-theme=glass] .spot-table { font-size: 14px; }
+body[data-theme=glass] .spot-table th { font-family: var(--body); font-weight: 600; font-size: 12px; letter-spacing: 0; text-transform: none; color: var(--ink-soft); border-bottom-color: var(--line); }
+body[data-theme=glass] .spot-table td { border-bottom-color: var(--line); }
+
+/* ---------- Photo screens ---------- */
+body[data-theme=glass] .fbar {
+  background: rgba(255, 255, 255, 0.78);
+  backdrop-filter: saturate(180%) blur(20px);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+  border-bottom: 1px solid var(--line);
+}
+body[data-theme=glass] .fbar h2 { font-family: var(--heading); font-weight: 650; font-size: 17px; letter-spacing: -0.01em; color: var(--ink); text-transform: none; }
+body[data-theme=glass] .fbar .count { font-family: var(--body); font-weight: 600; color: var(--gold); }
+body[data-theme=glass] .icon { border-radius: 12px; color: var(--gold); border: none; background: rgba(15, 23, 42, 0.05); }
+body[data-theme=glass] .stage-host { background: #eef0f4; }
+body[data-theme=glass] .fpanel {
+  color: var(--ink);
+  background: rgba(255, 255, 255, 0.86);
+  backdrop-filter: saturate(180%) blur(20px);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+  border-top: 1px solid var(--line);
+}
+body[data-theme=glass] .hint { color: var(--ink-soft); font-size: 14.5px; }
+body[data-theme=glass] .hint b,
+body[data-theme=glass] .sel-title b { color: var(--ink); font-family: var(--body); font-weight: 700; }
+body[data-theme=glass] .fpanel .field > span:first-child { color: var(--ink-soft); }
+
+/* ---------- Sheets & toast ---------- */
+body[data-theme=glass] .sheet { border-radius: 24px 24px 0 0; padding-top: 24px; }
+body[data-theme=glass] .sheet::before {
+  content: '';
+  position: absolute; top: 8px; left: 50%;
+  width: 36px; height: 5px; margin-left: -18px;
+  border-radius: 3px;
+  background: rgba(15, 23, 42, 0.15);
+}
+body[data-theme=glass] .sheet-back { background: rgba(15, 23, 42, 0.3); backdrop-filter: blur(2px); -webkit-backdrop-filter: blur(2px); }
+body[data-theme=glass] #toast {
+  border-radius: 14px;
+  font-family: var(--body);
+  font-weight: 500;
+  font-size: 15px;
+  color: #fff;
+  background: rgba(11, 13, 18, 0.88);
+  border: none;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: 0 10px 30px rgba(15, 23, 42, 0.25);
+}

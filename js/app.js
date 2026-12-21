@@ -19,7 +19,7 @@ const D = {
   sessions: [],
   pins: [],
   targets: [],
-  settings: { units: 'in', distUnit: 'yd', marking: 'auto', alignBy: 'paper', theme: 'sherwood' },
+  settings: { units: 'in', distUnit: 'yd', marking: 'auto', alignBy: 'paper', theme: 'glass' },
 };
 let V = { name: 'home' };   // the screen showing and its own state
 let W = null;               // the end being marked
@@ -37,33 +37,48 @@ const saveSettings = () => db.kvSet('settings', D.settings);
 
 // ---------- Themes ----------
 // The look can be switched in Settings; everything else stays the same.
-const THEME_NAMES = [['sherwood', 'Sherwood'], ['nightops', 'Night Ops'], ['treestand', 'Treestand']];
+const THEME_NAMES = [['glass', 'Glass'], ['sherwood', 'Sherwood'], ['nightops', 'Night Ops'], ['treestand', 'Treestand']];
 const th = () => plots.T; // current chart colors (live binding)
-const theme = () => (THEME_NAMES.some(([k]) => k === D.settings.theme) ? D.settings.theme : 'sherwood');
+// Glass is the default until a look is picked in Settings (themeChosen),
+// so it also applies to anyone whose settings were saved before it existed.
+const theme = () => {
+  const t = D.settings.theme;
+  return D.settings.themeChosen && THEME_NAMES.some(([k]) => k === t) ? t : 'glass';
+};
 
 function applyTheme() {
   const name = theme();
   document.body.dataset.theme = name;
   setChartTheme(name);
   const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.content = { nightops: '#05080a', treestand: '#1b1f12' }[name] || '#0d1a10';
+  if (meta) meta.content = { nightops: '#05080a', treestand: '#1b1f12', sherwood: '#0d1a10' }[name] || '#f3f4f7';
+  // Dark status bar text on the light look. iOS reads this when the
+  // Home Screen app opens, so a change shows from the next launch.
+  const bar = document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]');
+  if (bar) bar.content = name === 'glass' ? 'default' : 'black-translucent';
 }
 
 const COPY = {
+  glass: {
+    title: 'Archery Ledger', sub: 'Your shot patterns',
+    openEyebrow: 'Session in progress', idleEyebrow: 'Ready when you are', idleTitle: 'Let’s shoot',
+    idleText: 'Start a session, then photograph each end of six arrows.',
+    patternsGlyph: '◎', pinGlyph: '⌖', ornament: '', chronicle: 'History',
+  },
   sherwood: {
-    title: 'The Greenwood Ledger', sub: 'A pattern book for the bow',
+    title: 'The Archery Ledger', sub: 'A pattern book for the bow',
     openEyebrow: 'Session under way', idleEyebrow: 'Hail, archer', idleTitle: 'To the butts!',
     idleText: 'Begin a session, then photograph each end of six arrows.',
     patternsGlyph: '⚜', pinGlyph: '⚑', ornament: '❦', chronicle: 'The Chronicle',
   },
   nightops: {
-    title: 'Greenwood // Ledger', sub: 'Shot pattern analysis',
+    title: 'Archery // Ledger', sub: 'Shot pattern analysis',
     openEyebrow: 'Session active', idleEyebrow: 'System ready', idleTitle: 'Range is hot',
     idleText: 'Start a session, then capture each end of six arrows.',
     patternsGlyph: '◎', pinGlyph: '⌖', ornament: '', chronicle: 'Log',
   },
   treestand: {
-    title: 'Greenwood Ledger', sub: 'Field log · bowhunter edition',
+    title: 'Archery Ledger', sub: 'Field log · bowhunter edition',
     openEyebrow: 'In the stand', idleEyebrow: 'Season’s open', idleTitle: 'Draw, anchor, release',
     idleText: 'Start a session, then shoot and photograph each end of six.',
     patternsGlyph: '◉', pinGlyph: '✛', ornament: '', chronicle: 'Field log',
@@ -145,7 +160,7 @@ const CREST = `<svg viewBox="0 0 64 72" aria-hidden="true">
 function banner(title, { back = null, sub = '', big = false } = {}) {
   return `<header class="banner ${big ? 'big' : ''}">
     ${back ? `<button class="banner-back" data-act="go" data-to="${back.to}" ${back.id ? `data-id="${back.id}"` : ''} aria-label="Back">‹</button>` : ''}
-    <div class="crest">${{ nightops: RETICLE, treestand: BROADHEAD }[theme()] || CREST}</div>
+    <div class="crest">${{ nightops: RETICLE, treestand: BROADHEAD, glass: GLASS_MARK }[theme()] || CREST}</div>
     <h1>${title}</h1>
     ${sub ? `<p class="banner-sub">${sub}</p>` : ''}
   </header>`;
@@ -155,6 +170,14 @@ const rule = (t) => {
   const o = copy().ornament;
   return o ? `<h3 class="rule"><span>${o}</span> ${t} <span>${o}</span></h3>` : `<h3 class="rule">${t}</h3>`;
 };
+
+const GLASS_MARK = `<svg viewBox="0 0 64 64" aria-hidden="true">
+  <defs><linearGradient id="gm" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3d8bff"/><stop offset="1" stop-color="#5b3df5"/></linearGradient></defs>
+  <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#gm)"/>
+  <circle cx="32" cy="32" r="18" fill="none" stroke="#fff" stroke-opacity=".55" stroke-width="3"/>
+  <circle cx="32" cy="32" r="10" fill="none" stroke="#fff" stroke-opacity=".8" stroke-width="3"/>
+  <circle cx="32" cy="32" r="3.5" fill="#fff"/>
+</svg>`;
 
 const BROADHEAD = `<svg viewBox="0 0 64 72" aria-hidden="true">
   <path d="M32 3 L46 34 L38 31 L32 46 L26 31 L18 34 Z" fill="#ff6a13" stroke="#1b1d12" stroke-width="2" stroke-linejoin="round"/>
@@ -869,7 +892,7 @@ SCREENS.settings = {
         <p class="muted small" id="usage"></p>
       </section>
       <button class="btn danger" data-act="erase">Erase everything</button>
-      <p class="muted small center">The Greenwood Ledger ${APP_VERSION}</p>
+      <p class="muted small center">The Archery Ledger ${APP_VERSION}</p>
     </main>`;
   },
   async mount() {
@@ -931,7 +954,7 @@ const ACT = {
     switch (name) {
       case 'dist-unit': st.distUnit = value; saveSettings(); break;
       case 'units': st.units = value; saveSettings(); break;
-      case 'theme': st.theme = value; saveSettings(); applyTheme(); break;
+      case 'theme': st.theme = value; st.themeChosen = true; saveSettings(); applyTheme(); break;
       case 'marking': st.marking = value; saveSettings(); break;
       case 'align-default': st.alignBy = value; saveSettings(); break;
       case 'sess-mode': V.mode = value; break;
@@ -1158,7 +1181,8 @@ const CHANGE = {
     if (!file) return;
     try {
       const data = JSON.parse(await file.text());
-      if (data.app !== 'greenwood-ledger') throw new Error('That isn’t a Greenwood Ledger backup.');
+      // Backups made before the rename say 'greenwood-ledger'; both restore.
+      if (data.app !== 'archery-ledger' && data.app !== 'greenwood-ledger') throw new Error('That isn’t an Archery Ledger backup.');
       if (!confirm(`Import ${plural(data.sessions.length, 'session')} and ${plural(data.pins.length, 'pin mark')}? Anything with the same id here is replaced.`)) return;
       for (const s of data.sessions) await db.put('sessions', s);
       for (const p of data.pins) await db.put('pins', p);
@@ -1250,11 +1274,11 @@ async function exportBackup() {
       photos[p.id] = { flat: await blobToDataURL(p.flat), orig: p.orig ? await blobToDataURL(p.orig) : null };
     }
   }
-  const data = { app: 'greenwood-ledger', version: 1, exportedAt: Date.now(), sessions: D.sessions, pins: D.pins, targets: D.targets, settings: D.settings, photos };
-  const name = `greenwood-ledger-${new Date().toISOString().slice(0, 10)}.json`;
+  const data = { app: 'archery-ledger', version: 1, exportedAt: Date.now(), sessions: D.sessions, pins: D.pins, targets: D.targets, settings: D.settings, photos };
+  const name = `archery-ledger-${new Date().toISOString().slice(0, 10)}.json`;
   const file = new File([JSON.stringify(data)], name, { type: 'application/json' });
   if (navigator.canShare?.({ files: [file] })) {
-    try { await navigator.share({ files: [file], title: 'Greenwood Ledger backup' }); return; } catch (e) { if (e.name === 'AbortError') return; }
+    try { await navigator.share({ files: [file], title: 'Archery Ledger backup' }); return; } catch (e) { if (e.name === 'AbortError') return; }
   }
   const a = document.createElement('a');
   a.href = URL.createObjectURL(file);

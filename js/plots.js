@@ -4,6 +4,22 @@
 import { drawFace, CM } from './targets.js';
 
 export const THEMES = {
+  glass: {
+    bg: '#ffffff', ink: '#0b0d12', inkSoft: '#6b7280',
+    rule: 'rgba(15, 23, 42, 0.08)', ruleStrong: 'rgba(15, 23, 42, 0.32)',
+    accent: '#0a6cff', accentEdge: '#0647b3', flagLine: 'rgba(10,108,255,0.55)',
+    flyer: '#dc2626', flyerFill: '#ffffff', markRing: '#fff', glow: 'rgba(10, 108, 255, 0.22)',
+    pin: '#0a6cff', guide: 'rgba(10,108,255,.75)',
+    labelFont: 'Inter, -apple-system, sans-serif', axisFont: 'Inter, -apple-system, sans-serif',
+    spots: { TL: '#d97706', TR: '#2563eb', BR: '#7c3aed', BL: '#db2777', C: '#059669', T: '#d97706', M: '#059669', B: '#7c3aed' },
+    series: { miss: '#0a6cff', spread: '#7c3aed', lr: '#0a6cff', hl: '#f97316' },
+    // One hue (blue), pale and see-through to deep.
+    heat: [
+      [0.0, [120, 170, 255, 0]], [0.12, [120, 170, 255, 80]], [0.35, [60, 130, 250, 150]],
+      [0.65, [20, 90, 230, 205]], [1.0, [8, 40, 140, 240]],
+    ],
+    reticle: false, wire: null, solid: true, biasInk: '#f97316',
+  },
   sherwood: {
     bg: '#efe3c4', ink: '#2a1d12', inkSoft: '#6b5a43',
     rule: 'rgba(74, 52, 28, 0.28)', ruleStrong: 'rgba(74,52,28,0.55)',
@@ -54,8 +70,8 @@ export const THEMES = {
   },
 };
 
-export let T = THEMES.sherwood;
-export function setChartTheme(name) { T = THEMES[name] || THEMES.sherwood; }
+export let T = THEMES.glass;
+export function setChartTheme(name) { T = THEMES[name] || THEMES.glass; }
 
 // Each spot keeps one color everywhere (fixed order, never re-dealt).
 export const spotColor = (key) => T.spots[key] || '#888';
@@ -169,7 +185,7 @@ function ring(ctx, x, y, r, strong) {
   ctx.beginPath();
   ctx.arc(x, y, r, 0, Math.PI * 2);
   ctx.strokeStyle = strong ? T.ruleStrong : T.rule;
-  ctx.setLineDash(strong || T.reticle ? [] : [3, 4]);
+  ctx.setLineDash(strong || T.reticle || T.solid ? [] : [3, 4]);
   ctx.stroke();
   ctx.setLineDash([]);
 }

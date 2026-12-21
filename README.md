@@ -1,4 +1,4 @@
-# The Greenwood Ledger
+# The Archery Ledger
 
 An archery pattern book. Photograph each end of six arrows, and it shows
 how far each arrow landed from the spot you aimed at. Patterns are shown
@@ -42,15 +42,17 @@ After the first visit it works offline. When you push changes, bump
 
 ## Looks
 
-Settings → **Look** switches between three themes; everything else stays the same.
+Settings → **Look** switches between four themes; everything else stays the same.
 
-- **Sherwood** (default): old forest, gilded parchment, medieval type.
+- **Glass** (default): bright, clean and modern, with frosted bars and big bold numbers.
+- **Sherwood**: old forest, gilded parchment, medieval type.
 - **Night Ops**: dark heads-up display, cyan readouts, scope-style plots, wireframe target.
 - **Treestand**: woodland camo, olive canvas cards, blaze orange, stenciled type.
 
-Each theme is a stylesheet (`css/nightops.css`, `css/treestand.css`) applied
+Each theme is a stylesheet (`css/glass.css`, `css/nightops.css`, `css/treestand.css`) applied
 by `<body data-theme>`, plus its chart colors in `THEMES` in `js/plots.js` and
-its wording in `COPY` in `js/app.js`. `tools/make_camo.py` redraws `css/camo.svg`.
+its wording in `COPY` in `js/app.js`. Until a look is picked, the app shows
+the default (`themeChosen` in settings). `tools/make_camo.py` redraws `css/camo.svg`.
 
 ## How it's built
 

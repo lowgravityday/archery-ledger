@@ -1,6 +1,6 @@
 // Offline support: the app shell is cached on install; fonts are cached the
 // first time they load. Bump VERSION whenever a file changes.
-const VERSION = 'greenwood-v2';
+const VERSION = 'archery-ledger-v3';
 const SHELL = [
   './',
   'index.html',
@@ -8,6 +8,7 @@ const SHELL = [
   'css/nightops.css',
   'css/treestand.css',
   'css/camo.svg',
+  'css/glass.css',
   'js/app.js',
   'js/targets.js',
   'js/geometry.js',

@@ -1,6 +1,7 @@
 // Everything is kept on the device in IndexedDB: sessions (with their ends
 // and arrows), pin adjustments, saved targets, settings and end photos.
 
+// Kept from the app's first name so saved data stays put.
 const DB_NAME = 'greenwood-ledger';
 const STORES = ['sessions', 'pins', 'targets', 'photos', 'kv'];
 let dbp = null;
