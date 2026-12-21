@@ -40,6 +40,18 @@ After the first visit it works offline. When you push changes, bump
 5. **⚑ Pins set** marks a sight adjustment at that moment. Flags show on the
    session list and trend charts; Patterns can filter to "since pins set".
 
+## Looks
+
+Settings → **Look** switches between three themes; everything else stays the same.
+
+- **Sherwood** (default): old forest, gilded parchment, medieval type.
+- **Night Ops**: dark heads-up display, cyan readouts, scope-style plots, wireframe target.
+- **Treestand**: woodland camo, olive canvas cards, blaze orange, stenciled type.
+
+Each theme is a stylesheet (`css/nightops.css`, `css/treestand.css`) applied
+by `<body data-theme>`, plus its chart colors in `THEMES` in `js/plots.js` and
+its wording in `COPY` in `js/app.js`. `tools/make_camo.py` redraws `css/camo.svg`.
+
 ## How it's built
 
 - `js/targets.js`: the target layouts, their sizes and ring colors. All
@@ -63,7 +75,9 @@ After the first visit it works offline. When you push changes, bump
   a smaller copy of the original so it can be re-aligned later.
 - `js/app.js`: the screens and everything that wires them together.
 - `tests/`: unit tests plus auto-suggest runs on synthetic angled photos
-  (`tests/fake.js`).
+  (`tests/fake.js`). `tests/seed.js` fills a *test* browser with made-up
+  sessions for previewing screens. It erases what's there first, so never
+  run it against the copy you use for real.
 - `tools/make_icons.py`: redraws the home-screen icons.
 
 ## Stats

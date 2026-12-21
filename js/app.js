@@ -5,7 +5,8 @@ import { offsets, summarize, fmtLen, fmtBias, fmtArrow, clock } from './stats.js
 import { suggestArrows } from './detect.js';
 import { Stage } from './stage.js';
 import { loadImageFile, flattenTight, flatSize, toBlob, blobToCanvas, blobToDataURL, dataURLToBlob } from './photo.js';
-import { drawMark, drawPattern, drawHeat, drawFaceArrows, drawTrend, spotColor, sizeCanvas, EMBER_CSS } from './plots.js';
+import { drawMark, drawPattern, drawHeat, drawFaceArrows, drawTrend, spotColor, sizeCanvas, heatCss, setChartTheme } from './plots.js';
+import * as plots from './plots.js';
 import { drawFace } from './targets.js';
 import * as db from './store.js';
 
@@ -18,7 +19,7 @@ const D = {
   sessions: [],
   pins: [],
   targets: [],
-  settings: { units: 'in', distUnit: 'yd', marking: 'auto', alignBy: 'paper' },
+  settings: { units: 'in', distUnit: 'yd', marking: 'auto', alignBy: 'paper', theme: 'sherwood' },
 };
 let V = { name: 'home' };   // the screen showing and its own state
 let W = null;               // the end being marked
@@ -34,6 +35,42 @@ const faceOf = (s) => {
 const sessionById = (id) => D.sessions.find((s) => s.id === id);
 const saveSettings = () => db.kvSet('settings', D.settings);
 
+// ---------- Themes ----------
+// The look can be switched in Settings; everything else stays the same.
+const THEME_NAMES = [['sherwood', 'Sherwood'], ['nightops', 'Night Ops'], ['treestand', 'Treestand']];
+const th = () => plots.T; // current chart colors (live binding)
+const theme = () => (THEME_NAMES.some(([k]) => k === D.settings.theme) ? D.settings.theme : 'sherwood');
+
+function applyTheme() {
+  const name = theme();
+  document.body.dataset.theme = name;
+  setChartTheme(name);
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.content = { nightops: '#05080a', treestand: '#1b1f12' }[name] || '#0d1a10';
+}
+
+const COPY = {
+  sherwood: {
+    title: 'The Greenwood Ledger', sub: 'A pattern book for the bow',
+    openEyebrow: 'Session under way', idleEyebrow: 'Hail, archer', idleTitle: 'To the butts!',
+    idleText: 'Begin a session, then photograph each end of six arrows.',
+    patternsGlyph: '⚜', pinGlyph: '⚑', ornament: '❦', chronicle: 'The Chronicle',
+  },
+  nightops: {
+    title: 'Greenwood // Ledger', sub: 'Shot pattern analysis',
+    openEyebrow: 'Session active', idleEyebrow: 'System ready', idleTitle: 'Range is hot',
+    idleText: 'Start a session, then capture each end of six arrows.',
+    patternsGlyph: '◎', pinGlyph: '⌖', ornament: '', chronicle: 'Log',
+  },
+  treestand: {
+    title: 'Greenwood Ledger', sub: 'Field log · bowhunter edition',
+    openEyebrow: 'In the stand', idleEyebrow: 'Season’s open', idleTitle: 'Draw, anchor, release',
+    idleText: 'Start a session, then shoot and photograph each end of six.',
+    patternsGlyph: '◉', pinGlyph: '✛', ornament: '', chronicle: 'Field log',
+  },
+};
+const copy = () => COPY[theme()];
+
 async function boot() {
   db.persist();
   const [sessions, pins, targets, settings] = await Promise.all([
@@ -48,6 +85,7 @@ async function boot() {
     await db.put('targets', t);
     D.targets.push(t);
   }
+  applyTheme();
   render();
   if ('serviceWorker' in navigator && !['127.0.0.1', 'localhost'].includes(location.hostname)) {
     navigator.serviceWorker.register('sw.js').catch(() => {});
@@ -107,13 +145,31 @@ const CREST = `<svg viewBox="0 0 64 72" aria-hidden="true">
 function banner(title, { back = null, sub = '', big = false } = {}) {
   return `<header class="banner ${big ? 'big' : ''}">
     ${back ? `<button class="banner-back" data-act="go" data-to="${back.to}" ${back.id ? `data-id="${back.id}"` : ''} aria-label="Back">‹</button>` : ''}
-    <div class="crest">${CREST}</div>
+    <div class="crest">${{ nightops: RETICLE, treestand: BROADHEAD }[theme()] || CREST}</div>
     <h1>${title}</h1>
     ${sub ? `<p class="banner-sub">${sub}</p>` : ''}
   </header>`;
 }
 
-const rule = (t) => `<h3 class="rule"><span>❦</span> ${t} <span>❦</span></h3>`;
+const rule = (t) => {
+  const o = copy().ornament;
+  return o ? `<h3 class="rule"><span>${o}</span> ${t} <span>${o}</span></h3>` : `<h3 class="rule">${t}</h3>`;
+};
+
+const BROADHEAD = `<svg viewBox="0 0 64 72" aria-hidden="true">
+  <path d="M32 3 L46 34 L38 31 L32 46 L26 31 L18 34 Z" fill="#ff6a13" stroke="#1b1d12" stroke-width="2" stroke-linejoin="round"/>
+  <path d="M32 8 L32 40" stroke="#1b1d12" stroke-width="1.6" stroke-opacity=".55"/>
+  <rect x="28.5" y="44" width="7" height="8" rx="1" fill="#c9c2a6" stroke="#1b1d12" stroke-width="1.5"/>
+  <path d="M32 52 V70" stroke="#c9c2a6" stroke-width="4" stroke-linecap="round"/>
+  <path d="M32 52 V70" stroke="#1b1d12" stroke-width="1" stroke-opacity=".4"/>
+</svg>`;
+
+const RETICLE = `<svg viewBox="0 0 64 64" aria-hidden="true" fill="none" stroke="#3ee6d0" stroke-width="2">
+  <circle cx="32" cy="32" r="24"/><circle cx="32" cy="32" r="12" stroke-opacity=".5"/>
+  <path d="M32 2v14M32 48v14M2 32h14M48 32h14" stroke-linecap="square"/>
+  <path d="M32 26v4M32 34v4M26 32h4M34 32h4" stroke="#ff4d3a"/>
+  <circle cx="32" cy="32" r="1.6" fill="#ff4d3a" stroke="none"/>
+</svg>`;
 
 // ---------- Render ----------
 function render() {
@@ -142,26 +198,27 @@ SCREENS.home = {
       ...D.sessions.map((s) => ({ t: s.startedAt, s })),
       ...D.pins.map((p) => ({ t: p.at, p })),
     ].sort((a, b) => b.t - a.t);
-    return `${banner('The Greenwood Ledger', { big: true, sub: 'A pattern book for the bow' })}
+    const C = copy();
+    return `${banner(C.title, { big: true, sub: C.sub })}
     <main class="page">
       <section class="parchment hero">
         ${open ? `
-          <p class="eyebrow">Session under way</p>
+          <p class="eyebrow">${C.openEyebrow}</p>
           <h2>${fmtDay(open.startedAt)}</h2>
           <p class="muted">${esc(open.target.name)} · ${plural(open.ends.length, 'end')} · ${plural(sessionArrows(open).length, 'arrow')}</p>
           <button class="btn gold big" data-act="go" data-to="session" data-id="${open.id}">Return to the session</button>
           <button class="btn plain" data-act="go" data-to="newSession">Begin a new session</button>`
         : `
-          <p class="eyebrow">Hail, archer</p>
-          <h2>To the butts!</h2>
-          <p class="muted">Begin a session, then photograph each end of six arrows.</p>
+          <p class="eyebrow">${C.idleEyebrow}</p>
+          <h2>${C.idleTitle}</h2>
+          <p class="muted">${C.idleText}</p>
           <button class="btn gold big" data-act="go" data-to="newSession">Begin a session</button>`}
       </section>
       <div class="tiles">
-        <button class="tile" data-act="pin-sheet"><span class="glyph">⚑</span><b>Pins set</b><small>Mark a sight adjustment</small></button>
-        <button class="tile" data-act="go" data-to="patterns"><span class="glyph">⚜</span><b>Patterns</b><small>Heat map and trends</small></button>
+        <button class="tile" data-act="pin-sheet"><span class="glyph">${C.pinGlyph}</span><b>Pins set</b><small>Mark a sight adjustment</small></button>
+        <button class="tile" data-act="go" data-to="patterns"><span class="glyph">${C.patternsGlyph}</span><b>Patterns</b><small>Heat map and trends</small></button>
       </div>
-      ${rule('The Chronicle')}
+      ${rule(C.chronicle)}
       ${items.length ? `<div class="chronicle">${items.map((it) => it.s ? sessionRow(it.s) : pinRow(it.p)).join('')}</div>`
         : `<p class="empty">No sessions yet. Your shooting will be written here.</p>`}
       <nav class="foot">
@@ -466,7 +523,7 @@ function drawAlignOverlay(ctx, s) {
     const outline = (pts) => {
       path(pts);
       ctx.lineWidth = 3.5 / s; ctx.strokeStyle = 'rgba(0,0,0,.55)'; ctx.stroke();
-      ctx.lineWidth = 1.6 / s; ctx.strokeStyle = 'rgba(255,247,220,.95)'; ctx.stroke();
+      ctx.lineWidth = 1.6 / s; ctx.strokeStyle = th().reticle ? th().pin : 'rgba(255,247,220,.95)'; ctx.stroke();
     };
     outline(f.refs.paper.map(([x, y]) => P(x, y)));
     for (const sp of f.spots) {
@@ -479,7 +536,7 @@ function drawAlignOverlay(ctx, s) {
         outline(pts);
       }
       const [cx, cy] = P(sp.x, sp.y);
-      ctx.lineWidth = 1.5 / s; ctx.strokeStyle = 'rgba(255,247,220,.95)';
+      ctx.lineWidth = 1.5 / s; ctx.strokeStyle = th().reticle ? th().pin : 'rgba(255,247,220,.95)';
       ctx.beginPath(); ctx.moveTo(cx - 6 / s, cy); ctx.lineTo(cx + 6 / s, cy); ctx.moveTo(cx, cy - 6 / s); ctx.lineTo(cx, cy + 6 / s); ctx.stroke();
     }
   } else {
@@ -492,15 +549,15 @@ function drawAlignOverlay(ctx, s) {
   }
   W.align.pts.forEach(([x, y], i) => {
     ctx.beginPath(); ctx.arc(x, y, 15 / s, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(201,162,74,.22)'; ctx.fill();
+    ctx.fillStyle = th().glow; ctx.fill();
     ctx.lineWidth = 3 / s; ctx.strokeStyle = 'rgba(0,0,0,.6)'; ctx.stroke();
-    ctx.lineWidth = 2 / s; ctx.strokeStyle = '#f0cf72'; ctx.stroke();
-    ctx.beginPath(); ctx.arc(x, y, 1.8 / s, 0, Math.PI * 2); ctx.fillStyle = '#f0cf72'; ctx.fill();
-    ctx.font = `700 ${12 / s}px Cinzel, serif`;
+    ctx.lineWidth = 2 / s; ctx.strokeStyle = th().pin; ctx.stroke();
+    ctx.beginPath(); ctx.arc(x, y, 1.8 / s, 0, Math.PI * 2); ctx.fillStyle = th().pin; ctx.fill();
+    ctx.font = `700 ${12 / s}px ${th().labelFont}`;
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     const ly = y + (i < 2 ? -27 : 27) / s;
     ctx.lineWidth = 3 / s; ctx.strokeStyle = 'rgba(0,0,0,.75)'; ctx.strokeText(CORNER_LABELS[i], x, ly);
-    ctx.fillStyle = '#f6dc8a'; ctx.fillText(CORNER_LABELS[i], x, ly);
+    ctx.fillStyle = th().pin; ctx.fillText(CORNER_LABELS[i], x, ly);
   });
   ctx.restore();
 }
@@ -571,7 +628,7 @@ function drawMarkOverlay(ctx, s) {
   if (W.hasPhoto) {
     for (const sp of f.spots) {
       ctx.beginPath(); ctx.arc(sp.x * p, sp.y * p, sp.r * p, 0, Math.PI * 2);
-      ctx.lineWidth = 1.2 / s; ctx.strokeStyle = 'rgba(255,240,200,.6)'; ctx.setLineDash([5 / s, 5 / s]); ctx.stroke();
+      ctx.lineWidth = 1.2 / s; ctx.strokeStyle = th().guide; ctx.setLineDash([5 / s, 5 / s]); ctx.stroke();
       ctx.setLineDash([]);
     }
   }
@@ -581,7 +638,7 @@ function drawMarkOverlay(ctx, s) {
     if (sp) {
       ctx.beginPath(); ctx.moveTo(sp.x * p, sp.y * p); ctx.lineTo(sel.x * p, sel.y * p);
       ctx.lineWidth = 3 / s; ctx.strokeStyle = 'rgba(0,0,0,.5)'; ctx.stroke();
-      ctx.lineWidth = 1.5 / s; ctx.strokeStyle = '#f0cf72'; ctx.stroke();
+      ctx.lineWidth = 1.5 / s; ctx.strokeStyle = th().pin; ctx.stroke();
     }
   }
   W.arrows.forEach((a, i) => drawMark(ctx, a.x * p, a.y * p, s, {
@@ -670,7 +727,7 @@ SCREENS.patterns = {
       ${rule('The Heat Map')}
       <section class="parchment">
         <div class="center"><canvas id="heat"></canvas></div>
-        <div class="ramp"><span>Fewer arrows</span><i style="background:${EMBER_CSS}"></i><span>More</span></div>
+        <div class="ramp"><span>Fewer arrows</span><i style="background:${heatCss()}"></i><span>More</span></div>
         <p class="muted small center">Every arrow placed against the spot it was aimed at. The cross is the center of all of them.${F.range === 'pins' ? ` Since ${fmtDay(lastPin.at)}.` : ''}</p>
         ${statsBlock(sum)}
       </section>
@@ -682,11 +739,11 @@ SCREENS.patterns = {
       ${rule('Session by Session')}
       <section class="parchment">
         <h4>Miss and group size</h4>
-        <div class="legend"><span><i class="line" style="background:#6b3f16"></i>Average miss</span><span><i class="line dash" style="color:#2f6f3a"></i>Group size</span><span><i class="flagkey">⚑</i>Pins set</span></div>
+        <div class="legend"><span><i class="line" style="background:${th().series.miss}"></i>Average miss</span><span><i class="line dash" style="color:${th().series.spread}"></i>Group size</span><span><i class="flagkey">⚑</i>Pins set</span></div>
         <figure class="trend"><canvas id="trend-miss"></canvas><div class="tip" hidden></div></figure>
         <p class="muted small">Lower is better for both. When the group is small but the miss stays large, the arrows are landing together in the wrong place: time to move the sight.</p>
         <h4>Where the group sits</h4>
-        <div class="legend"><span><i class="line" style="background:#2c6a8a"></i>Right (+) / left (−)</span><span><i class="line dash" style="color:#b5512a"></i>High (+) / low (−)</span></div>
+        <div class="legend"><span><i class="line" style="background:${th().series.lr}"></i>Right (+) / left (−)</span><span><i class="line dash" style="color:${th().series.hl}"></i>High (+) / low (−)</span></div>
         <figure class="trend"><canvas id="trend-drift"></canvas><div class="tip" hidden></div></figure>
         <p class="muted small">Zero means centered on the aim point. Watch these jump after a pin change.</p>
       </section>` : ''}
@@ -711,12 +768,12 @@ SCREENS.patterns = {
     if (data.rows.length > 1) {
       const pins = D.pins.filter((p) => data.rows.length && p.at >= data.rows[0].t - 30 * 864e5).map((p) => p.at);
       trendChart('trend-miss', data.rows, [
-        { key: 'avgMiss', name: 'Average miss', color: '#6b3f16' },
-        { key: 'spread', name: 'Group size', color: '#2f6f3a', dash: [5, 4] },
+        { key: 'avgMiss', name: 'Average miss', color: th().series.miss },
+        { key: 'spread', name: 'Group size', color: th().series.spread, dash: [5, 4] },
       ], pins, w);
       trendChart('trend-drift', data.rows, [
-        { key: 'bx', name: 'Right / left', color: '#2c6a8a' },
-        { key: 'by', name: 'High / low', color: '#b5512a', dash: [5, 4] },
+        { key: 'bx', name: 'Right / left', color: th().series.lr },
+        { key: 'by', name: 'High / low', color: th().series.hl, dash: [5, 4] },
       ], pins, w, true);
     }
   },
@@ -795,6 +852,7 @@ SCREENS.settings = {
     return `${banner('Settings', { back: { to: 'home' } })}
     <main class="page">
       <section class="parchment form">
+        <div class="field"><span>Look</span>${chips('theme', THEME_NAMES, theme())}</div>
         <div class="field"><span>Measure in</span>${chips('units', [['in', 'Inches'], ['cm', 'Centimeters']], st.units)}</div>
         <div class="field"><span>Distances in</span>${chips('dist-unit', [['yd', 'Yards'], ['m', 'Meters']], st.distUnit)}</div>
         <div class="field"><span>Marking arrows</span>${chips('marking', [['auto', 'Auto-suggest'], ['manual', 'Manual']], st.marking)}
@@ -873,6 +931,7 @@ const ACT = {
     switch (name) {
       case 'dist-unit': st.distUnit = value; saveSettings(); break;
       case 'units': st.units = value; saveSettings(); break;
+      case 'theme': st.theme = value; saveSettings(); applyTheme(); break;
       case 'marking': st.marking = value; saveSettings(); break;
       case 'align-default': st.alignBy = value; saveSettings(); break;
       case 'sess-mode': V.mode = value; break;

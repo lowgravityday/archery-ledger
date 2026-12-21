@@ -1,20 +1,64 @@
 // Drawing: arrow marks, shot patterns, heat maps and the trend charts.
+// Colors and fonts come from the current theme (see THEMES).
 
 import { drawFace, CM } from './targets.js';
 
-export const INK = '#2a1d12';
-export const INK_SOFT = '#6b5a43';
-export const RULE = 'rgba(74, 52, 28, 0.28)';
-export const PARCH = '#efe3c4';
-export const GOLD = '#c9a24a';
-export const CRIMSON = '#8e2a22';
+export const THEMES = {
+  sherwood: {
+    bg: '#efe3c4', ink: '#2a1d12', inkSoft: '#6b5a43',
+    rule: 'rgba(74, 52, 28, 0.28)', ruleStrong: 'rgba(74,52,28,0.55)',
+    accent: '#c9a24a', accentEdge: '#6d5320', flagLine: 'rgba(140,100,30,0.75)',
+    flyer: '#8e2a22', flyerFill: '#f4ead2', markRing: '#fff', glow: 'rgba(240, 205, 110, 0.45)',
+    pin: '#f0cf72', guide: 'rgba(255,240,200,.6)',
+    labelFont: 'Cinzel, Georgia, serif', axisFont: '"EB Garamond", Georgia, serif',
+    spots: { TL: '#b07a1e', TR: '#2c6a8a', BR: '#7d3c86', BL: '#b5512a', C: '#2f6f3a', T: '#b07a1e', M: '#2f6f3a', B: '#7d3c86' },
+    series: { miss: '#6b3f16', spread: '#2f6f3a', lr: '#2c6a8a', hl: '#b5512a' },
+    heat: [
+      [0.0, [244, 214, 190, 0]], [0.12, [236, 180, 150, 90]], [0.35, [214, 120, 88, 170]],
+      [0.65, [170, 62, 44, 215]], [1.0, [104, 22, 18, 240]],
+    ],
+    reticle: false, wire: null,
+  },
+  nightops: {
+    bg: '#081014', ink: '#d6f5f0', inkSoft: '#6f9a96',
+    rule: 'rgba(62, 230, 208, 0.16)', ruleStrong: 'rgba(62, 230, 208, 0.5)',
+    accent: '#3ee6d0', accentEdge: '#0b3b36', flagLine: 'rgba(255,176,32,0.8)',
+    flyer: '#ff4d3a', flyerFill: '#1a0a08', markRing: '#061014', glow: 'rgba(62, 230, 208, 0.35)',
+    pin: '#3ee6d0', guide: 'rgba(62,230,208,.7)',
+    labelFont: '"JetBrains Mono", Menlo, monospace', axisFont: '"JetBrains Mono", Menlo, monospace',
+    spots: { TL: '#ffb020', TR: '#4aa8ff', BR: '#c58bff', BL: '#ff7a45', C: '#3ee6a0', T: '#ffb020', M: '#3ee6a0', B: '#c58bff' },
+    series: { miss: '#3ee6d0', spread: '#ffb020', lr: '#4aa8ff', hl: '#ff7a45' },
+    // One hue (cyan), dark and see-through to bright.
+    heat: [
+      [0.0, [20, 80, 80, 0]], [0.12, [24, 120, 116, 90]], [0.35, [36, 190, 176, 165]],
+      [0.65, [90, 236, 220, 215]], [1.0, [220, 255, 250, 245]],
+    ],
+    reticle: true,
+    wire: { bg: '#081014', line: 'rgba(62,230,208,0.55)', faint: 'rgba(62,230,208,0.18)', paper: 'rgba(62,230,208,0.35)' },
+  },
+  treestand: {
+    bg: '#262b1b', ink: '#ece5cf', inkSoft: '#a9a283',
+    rule: 'rgba(236, 229, 207, 0.14)', ruleStrong: 'rgba(236, 229, 207, 0.45)',
+    accent: '#ff6a13', accentEdge: '#7a2e00', flagLine: 'rgba(255,106,19,0.85)',
+    flyer: '#ff3b30', flyerFill: '#1b1d12', markRing: '#11130b', glow: 'rgba(255, 106, 19, 0.4)',
+    pin: '#ff6a13', guide: 'rgba(255,106,19,.75)',
+    labelFont: '"Saira Condensed", "Arial Narrow", sans-serif', axisFont: '"Saira Condensed", "Arial Narrow", sans-serif',
+    spots: { TL: '#ffc93d', TR: '#62b6ff', BR: '#d394ff', BL: '#ff9a52', C: '#a6e35f', T: '#ffc93d', M: '#a6e35f', B: '#d394ff' },
+    series: { miss: '#ff6a13', spread: '#e8dfc0', lr: '#62b6ff', hl: '#ffc93d' },
+    // One hue (blaze orange), dark and see-through to bright.
+    heat: [
+      [0.0, [90, 40, 10, 0]], [0.12, [140, 60, 14, 90]], [0.35, [220, 96, 20, 170]],
+      [0.65, [255, 140, 50, 220]], [1.0, [255, 226, 170, 245]],
+    ],
+    reticle: true, wire: null, biasInk: '#f4efdc',
+  },
+};
+
+export let T = THEMES.sherwood;
+export function setChartTheme(name) { T = THEMES[name] || THEMES.sherwood; }
 
 // Each spot keeps one color everywhere (fixed order, never re-dealt).
-export const SPOT_COLORS = {
-  TL: '#b07a1e', TR: '#2c6a8a', BR: '#7d3c86', BL: '#b5512a', C: '#2f6f3a',
-  T: '#b07a1e', M: '#2f6f3a', B: '#7d3c86',
-};
-export const spotColor = (key) => SPOT_COLORS[key] || '#555';
+export const spotColor = (key) => T.spots[key] || '#888';
 
 export function sizeCanvas(canvas, w, h) {
   const dpr = window.devicePixelRatio || 1;
@@ -34,31 +78,31 @@ export function drawMark(ctx, x, y, s, { color, label, flyer, suggested, selecte
   if (selected) {
     ctx.beginPath();
     ctx.arc(x, y, r * 1.75, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(240, 205, 110, 0.45)';
+    ctx.fillStyle = T.glow;
     ctx.fill();
   }
   // Exact point the mark stands for.
   ctx.beginPath();
   ctx.arc(x, y, r, 0, Math.PI * 2);
   ctx.globalAlpha = suggested ? 0.75 : 1;
-  ctx.fillStyle = flyer ? '#f4ead2' : color;
+  ctx.fillStyle = flyer ? T.flyerFill : color;
   ctx.fill();
   ctx.globalAlpha = 1;
   ctx.lineWidth = (flyer ? 3 : 2) / s;
-  ctx.strokeStyle = flyer ? CRIMSON : '#fff';
+  ctx.strokeStyle = flyer ? T.flyer : T.markRing;
   if (suggested) ctx.setLineDash([4 / s, 3 / s]);
   ctx.stroke();
   ctx.setLineDash([]);
   if (label != null) {
-    ctx.fillStyle = flyer ? CRIMSON : '#fff';
-    ctx.font = `700 ${12 / s}px Cinzel, Georgia, serif`;
+    ctx.fillStyle = flyer ? T.flyer : T.markRing === '#fff' ? '#fff' : '#061014';
+    ctx.font = `700 ${12 / s}px ${T.labelFont}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(String(label), x, y + 0.5 / s);
   }
   ctx.beginPath();
   ctx.arc(x, y, 1.2 / s, 0, Math.PI * 2);
-  ctx.fillStyle = flyer ? CRIMSON : 'rgba(0,0,0,0.85)';
+  ctx.fillStyle = flyer ? T.flyer : 'rgba(0,0,0,0.85)';
   if (label == null) ctx.fill();
   ctx.restore();
 }
@@ -83,12 +127,12 @@ export function extentOf(pts, mode) {
 function frame(ctx, size, R, { units, mode }) {
   const mini = size < 120;
   const c = size / 2, k = (size / 2 - (mini ? 5 : 14)) / R;
-  ctx.fillStyle = PARCH;
+  ctx.fillStyle = T.bg;
   ctx.fillRect(0, 0, size, size);
-  ctx.strokeStyle = RULE;
-  ctx.fillStyle = INK_SOFT;
+  ctx.strokeStyle = T.rule;
+  ctx.fillStyle = T.inkSoft;
   ctx.lineWidth = 1;
-  ctx.font = '11px "EB Garamond", Georgia, serif';
+  ctx.font = `${T.reticle ? 10 : 11}px ${T.axisFont}`;
   ctx.textAlign = 'left';
   ctx.textBaseline = 'bottom';
   if (mode === 'rel') {
@@ -110,8 +154,9 @@ function frame(ctx, size, R, { units, mode }) {
   ctx.moveTo(c, 8); ctx.lineTo(c, size - 8);
   ctx.moveTo(8, c); ctx.lineTo(size - 8, c);
   ctx.stroke();
+  if (T.reticle) reticleTicks(ctx, c, k, R, mode, units, size);
   if (mini) return { c, k };
-  ctx.fillStyle = INK_SOFT;
+  ctx.fillStyle = T.inkSoft;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'top';
   ctx.fillText('high', c, 2);
@@ -123,26 +168,55 @@ function frame(ctx, size, R, { units, mode }) {
 function ring(ctx, x, y, r, strong) {
   ctx.beginPath();
   ctx.arc(x, y, r, 0, Math.PI * 2);
-  ctx.strokeStyle = strong ? 'rgba(74,52,28,0.55)' : RULE;
-  ctx.setLineDash(strong ? [] : [3, 4]);
+  ctx.strokeStyle = strong ? T.ruleStrong : T.rule;
+  ctx.setLineDash(strong || T.reticle ? [] : [3, 4]);
   ctx.stroke();
   ctx.setLineDash([]);
+}
+
+// Scope-style tick marks along the cross hairs, one per ring step.
+function reticleTicks(ctx, c, k, R, mode, units, size) {
+  const step = mode === 'rel' ? 0.25 : niceStep(R, units) / 2;
+  ctx.save();
+  ctx.strokeStyle = T.ruleStrong;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  for (let d = step, i = 1; d * k < size / 2 - 6; d += step, i++) {
+    const t = i % 2 ? 2.5 : 5;
+    for (const sgn of [-1, 1]) {
+      const p = c + sgn * d * k;
+      ctx.moveTo(p, c - t); ctx.lineTo(p, c + t);
+      ctx.moveTo(c - t, p); ctx.lineTo(c + t, p);
+    }
+  }
+  ctx.stroke();
+  // Corner brackets.
+  const b = 12, m = 3;
+  ctx.strokeStyle = T.accent;
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  for (const [x, y, dx, dy] of [[m, m, 1, 1], [size - m, m, -1, 1], [m, size - m, 1, -1], [size - m, size - m, -1, -1]]) {
+    ctx.moveTo(x + dx * b, y); ctx.lineTo(x, y); ctx.lineTo(x, y + dy * b);
+  }
+  ctx.stroke();
+  ctx.restore();
 }
 
 function biasMark(ctx, c, k, bias, R, mode, r) {
   if (!bias) return;
   const f = mode === 'rel' ? 1 / r : 1;
   const x = c + bias.dx * f * k, y = c - bias.dy * f * k;
-  ctx.strokeStyle = INK;
+  const ink = T.biasInk || (T.reticle ? T.accent : T.ink);
+  ctx.strokeStyle = ink;
   ctx.lineWidth = 1.5;
   ctx.beginPath();
   ctx.moveTo(c, c); ctx.lineTo(x, y);
   ctx.stroke();
   ctx.lineWidth = 2.5;
-  ctx.strokeStyle = '#fff';
+  ctx.strokeStyle = T.reticle ? T.bg : '#fff';
   cross(ctx, x, y, 8);
   ctx.lineWidth = 1.5;
-  ctx.strokeStyle = INK;
+  ctx.strokeStyle = ink;
   cross(ctx, x, y, 7);
 }
 
@@ -209,7 +283,7 @@ export function drawHeat(canvas, pts, { size = 320, units = 'in', mode = 'abs', 
   ctx.imageSmoothingEnabled = true;
   ctx.drawImage(tmp, 0, 0, size, size);
   // Redraw the cross hairs over the color.
-  ctx.strokeStyle = 'rgba(42,29,18,0.35)';
+  ctx.strokeStyle = T.reticle ? T.ruleStrong : 'rgba(42,29,18,0.35)';
   ctx.lineWidth = 1;
   ctx.beginPath();
   ctx.moveTo(c, 8); ctx.lineTo(c, size - 8);
@@ -219,25 +293,22 @@ export function drawHeat(canvas, pts, { size = 320, units = 'in', mode = 'abs', 
   return { R };
 }
 
-// Sequential ramp in one hue (ember red): pale and see-through to deep.
-const EMBER = [
-  [0.0, [244, 214, 190, 0]],
-  [0.12, [236, 180, 150, 90]],
-  [0.35, [214, 120, 88, 170]],
-  [0.65, [170, 62, 44, 215]],
-  [1.0, [104, 22, 18, 240]],
-];
+// Sequential ramp in one hue, from the theme: faint to strong.
 function ember(t) {
-  for (let i = 1; i < EMBER.length; i++) {
-    if (t <= EMBER[i][0]) {
-      const [t0, a] = EMBER[i - 1], [t1, b] = EMBER[i];
+  const H = T.heat;
+  for (let i = 1; i < H.length; i++) {
+    if (t <= H[i][0]) {
+      const [t0, a] = H[i - 1], [t1, b] = H[i];
       const f = (t - t0) / (t1 - t0);
       return a.map((v, j) => Math.round(v + (b[j] - v) * f));
     }
   }
-  return EMBER[EMBER.length - 1][1];
+  return H[H.length - 1][1];
 }
-export const EMBER_CSS = 'linear-gradient(90deg, rgba(244,214,190,0), rgb(236,180,150) 12%, rgb(214,120,88) 35%, rgb(170,62,44) 65%, rgb(104,22,18))';
+export function heatCss() {
+  const stops = T.heat.map(([t, [r, g, b, a]]) => `rgba(${r},${g},${b},${(a / 255).toFixed(2)}) ${Math.round(t * 100)}%`);
+  return `linear-gradient(90deg, ${stops.join(', ')})`;
+}
 
 // ---------- The face with arrows where they landed ----------
 
@@ -245,7 +316,7 @@ export function drawFaceArrows(canvas, face, arrows, { width = 300, labels = tru
   const ppi = width / face.width;
   const height = Math.round(face.height * ppi);
   const ctx = sizeCanvas(canvas, width, height);
-  drawFace(ctx, face, ppi);
+  drawFace(ctx, face, ppi, T.wire ? { wire: T.wire } : {});
   arrows.forEach((a, i) => {
     drawMark(ctx, a.x * ppi, a.y * ppi, 1, {
       color: spotColor(a.spot), flyer: a.flyer, label: labels ? (a.n ?? i + 1) : null, size,
@@ -261,7 +332,7 @@ export function drawTrend(canvas, rows, series, pins, { width = 340, height = 19
   const ctx = sizeCanvas(canvas, width, height);
   const pad = { l: 40, r: 12, t: 14, b: 24 };
   const W = width - pad.l - pad.r, H = height - pad.t - pad.b;
-  ctx.fillStyle = PARCH;
+  ctx.fillStyle = T.bg;
   ctx.fillRect(0, 0, width, height);
   const conv = (v) => (units === 'cm' ? v * CM : v);
   const vals = rows.flatMap((r) => series.map((s) => r.values[s.key]).filter((v) => v != null)).map(conv);
@@ -272,12 +343,12 @@ export function drawTrend(canvas, rows, series, pins, { width = 340, height = 19
   const X = (i) => pad.l + (rows.length <= 1 ? W / 2 : (i / (rows.length - 1)) * W);
   const Y = (v) => pad.t + H - ((v - lo) / (hi - lo)) * H;
 
-  ctx.font = '11px "EB Garamond", Georgia, serif';
-  ctx.fillStyle = INK_SOFT;
+  ctx.font = `${T.reticle ? 10 : 11}px ${T.axisFont}`;
+  ctx.fillStyle = T.inkSoft;
   ctx.textAlign = 'right';
   ctx.textBaseline = 'middle';
   for (let v = lo; v <= hi + 1e-9; v += step) {
-    ctx.strokeStyle = Math.abs(v) < 1e-9 && zero ? 'rgba(74,52,28,0.6)' : RULE;
+    ctx.strokeStyle = Math.abs(v) < 1e-9 && zero ? T.ruleStrong : T.rule;
     ctx.beginPath();
     ctx.moveTo(pad.l, Y(v)); ctx.lineTo(pad.l + W, Y(v));
     ctx.stroke();
@@ -307,7 +378,7 @@ export function drawTrend(canvas, rows, series, pins, { width = 340, height = 19
   }
 
   // Dates along the bottom, thinned to fit.
-  ctx.fillStyle = INK_SOFT;
+  ctx.fillStyle = T.inkSoft;
   ctx.textBaseline = 'top';
   const every = Math.max(1, Math.ceil(rows.length / Math.max(1, Math.floor(W / 52))));
   rows.forEach((r, i) => {
@@ -341,7 +412,7 @@ export function drawTrend(canvas, rows, series, pins, { width = 340, height = 19
       ctx.fillStyle = s.color;
       ctx.fill();
       ctx.lineWidth = 2;
-      ctx.strokeStyle = PARCH;
+      ctx.strokeStyle = T.bg;
       ctx.stroke();
       hits.push({ x, y, row: i, key: s.key });
     });
@@ -351,15 +422,15 @@ export function drawTrend(canvas, rows, series, pins, { width = 340, height = 19
 
 function flag(ctx, x, top, bottom) {
   ctx.save();
-  ctx.strokeStyle = 'rgba(140,100,30,0.75)';
+  ctx.strokeStyle = T.flagLine;
   ctx.setLineDash([2, 3]);
   ctx.lineWidth = 1;
   ctx.beginPath();
   ctx.moveTo(x, top); ctx.lineTo(x, bottom);
   ctx.stroke();
   ctx.setLineDash([]);
-  ctx.fillStyle = GOLD;
-  ctx.strokeStyle = '#6d5320';
+  ctx.fillStyle = T.reticle ? '#ffb020' : T.accent;
+  ctx.strokeStyle = T.reticle ? '#5a3c00' : T.accentEdge;
   ctx.beginPath();
   ctx.moveTo(x, top - 6); ctx.lineTo(x + 10, top - 2); ctx.lineTo(x, top + 2);
   ctx.closePath();

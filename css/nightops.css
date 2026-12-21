@@ -1,0 +1,332 @@
+/* Night Ops: a dark, precise heads-up display. Applies only when
+   <body data-theme="nightops">; Sherwood (style.css) is untouched. */
+
+body[data-theme=nightops] {
+  --night: #05080a;
+  --ink: #d6f5f0;
+  --ink-soft: #7fa7a3;
+  --parch: #d6f5f0;
+  --parch-2: #8fb8b3;
+  --parch-edge: rgba(62, 230, 208, 0.3);
+  --gold: #3ee6d0;
+  --gold-hi: #7ff5e6;
+  --gold-lo: #2bb3a3;
+  --moss: #0f2a2e;
+  --moss-hi: #15393f;
+  --crimson: #ff4d3a;
+  --crimson-hi: #ff6a58;
+  --amber: #ffb020;
+  --line: rgba(62, 230, 208, 0.22);
+
+  --display: 'Oxanium', 'Avenir Next', sans-serif;
+  --heading: 'Oxanium', 'Avenir Next', sans-serif;
+  --body: 'IBM Plex Sans', -apple-system, sans-serif;
+  --mono: 'JetBrains Mono', Menlo, monospace;
+
+  background: var(--night);
+  font-size: 16px;
+}
+
+/* Background: a faint measuring grid with a vignette. */
+body[data-theme=nightops] .forest {
+  background:
+    radial-gradient(ellipse 90% 70% at 50% 30%, transparent 30%, rgba(0, 0, 0, 0.75)),
+    linear-gradient(rgba(62, 230, 208, 0.05) 1px, transparent 1px) 0 0 / 24px 24px,
+    linear-gradient(90deg, rgba(62, 230, 208, 0.05) 1px, transparent 1px) 0 0 / 24px 24px,
+    linear-gradient(180deg, #071114, #040607);
+}
+body[data-theme=nightops] .forest::after { display: none; }
+body[data-theme=nightops] #app.full { background: #030506; }
+
+/* ---------- Header ---------- */
+body[data-theme=nightops] .banner {
+  background: linear-gradient(180deg, rgba(8, 18, 21, 0.96), rgba(5, 10, 12, 0.96));
+  border-bottom: 1px solid var(--line);
+  box-shadow: 0 1px 0 rgba(62, 230, 208, 0.08), 0 10px 30px rgba(0, 0, 0, 0.6);
+}
+body[data-theme=nightops] .banner::after {
+  /* a scanning tick along the bottom edge */
+  content: '';
+  position: absolute; left: 50%; bottom: -1px;
+  width: 64px; height: 2px; margin-left: -32px;
+  background: var(--gold);
+  box-shadow: 0 0 10px var(--gold);
+}
+body[data-theme=nightops] .banner h1 {
+  font-family: var(--heading);
+  font-weight: 600;
+  font-size: 17px;
+  letter-spacing: 0.32em;
+  text-transform: uppercase;
+  color: var(--ink);
+  text-shadow: 0 0 12px rgba(62, 230, 208, 0.35);
+}
+body[data-theme=nightops] .banner.big h1 { font-family: var(--heading); font-size: 21px; letter-spacing: 0.28em; }
+body[data-theme=nightops] .banner-sub {
+  font-family: var(--mono);
+  font-style: normal;
+  font-size: 11px;
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+  color: var(--gold-lo);
+}
+body[data-theme=nightops] .banner .crest { filter: drop-shadow(0 0 8px rgba(62, 230, 208, 0.45)); }
+body[data-theme=nightops] .banner.big .crest { width: 52px; }
+body[data-theme=nightops] .banner-back { color: var(--gold); font-family: var(--mono); }
+
+/* ---------- Cards: dark glass with corner brackets ---------- */
+body[data-theme=nightops] .parchment {
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  background:
+    linear-gradient(var(--gold), var(--gold)) top left / 12px 2px no-repeat,
+    linear-gradient(var(--gold), var(--gold)) top left / 2px 12px no-repeat,
+    linear-gradient(var(--gold), var(--gold)) top right / 12px 2px no-repeat,
+    linear-gradient(var(--gold), var(--gold)) top right / 2px 12px no-repeat,
+    linear-gradient(var(--gold), var(--gold)) bottom left / 12px 2px no-repeat,
+    linear-gradient(var(--gold), var(--gold)) bottom left / 2px 12px no-repeat,
+    linear-gradient(var(--gold), var(--gold)) bottom right / 12px 2px no-repeat,
+    linear-gradient(var(--gold), var(--gold)) bottom right / 2px 12px no-repeat,
+    linear-gradient(180deg, rgba(14, 26, 30, 0.94), rgba(8, 15, 18, 0.94));
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.03);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+body[data-theme=nightops] .hero h2,
+body[data-theme=nightops] .entry-body b,
+body[data-theme=nightops] .target-card b,
+body[data-theme=nightops] .parchment h4,
+body[data-theme=nightops] .sheet h3 {
+  font-family: var(--heading);
+  color: var(--ink);
+  letter-spacing: 0.06em;
+}
+body[data-theme=nightops] .hero h2 { font-size: 26px; text-transform: uppercase; letter-spacing: 0.14em; }
+body[data-theme=nightops] .eyebrow {
+  font-family: var(--mono);
+  color: var(--gold);
+  letter-spacing: 0.3em;
+}
+body[data-theme=nightops] .eyebrow::before { content: '● '; color: var(--crimson); animation: blink 1.6s steps(1) infinite; }
+@keyframes blink { 50% { opacity: 0.15; } }
+body[data-theme=nightops] .muted,
+body[data-theme=nightops] .entry-body small { color: var(--ink-soft); }
+body[data-theme=nightops] .entry-body .stat { color: var(--ink); }
+body[data-theme=nightops] .entry-body .stat b,
+body[data-theme=nightops] .live b { font-family: var(--mono); color: var(--gold); font-size: 1em; }
+body[data-theme=nightops] .lede,
+body[data-theme=nightops] .empty { font-style: normal; color: var(--ink-soft); font-family: var(--mono); font-size: 13px; letter-spacing: 0.04em; }
+
+/* Section titles: a bracketed readout. */
+body[data-theme=nightops] .rule {
+  font-family: var(--mono);
+  font-weight: 600;
+  font-size: 12px;
+  letter-spacing: 0.3em;
+  color: var(--gold);
+}
+body[data-theme=nightops] .rule::before { background: linear-gradient(90deg, transparent, var(--line)); }
+body[data-theme=nightops] .rule::after { background: linear-gradient(90deg, var(--line), transparent); }
+
+/* ---------- Buttons ---------- */
+body[data-theme=nightops] .btn {
+  border-radius: 2px;
+  font-family: var(--heading);
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  font-size: 14px;
+}
+body[data-theme=nightops] .btn.big { font-size: 16px; }
+body[data-theme=nightops] .btn.gold {
+  color: #031c19;
+  background: linear-gradient(180deg, #6ff2e2, #3ee6d0);
+  border: 1px solid #9ffaee;
+  box-shadow: 0 0 18px rgba(62, 230, 208, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.5);
+  text-shadow: none;
+}
+body[data-theme=nightops] .btn.moss {
+  color: var(--gold);
+  background: rgba(62, 230, 208, 0.06);
+  border: 1px solid rgba(62, 230, 208, 0.5);
+  box-shadow: none;
+}
+body[data-theme=nightops] .btn.crimson {
+  color: #fff;
+  background: var(--crimson);
+  border: 1px solid #ff8a7c;
+  box-shadow: 0 0 14px rgba(255, 77, 58, 0.45);
+}
+body[data-theme=nightops] .btn.plain,
+body[data-theme=nightops] .parchment .btn.plain {
+  color: var(--ink);
+  background: transparent;
+  border: 1px solid rgba(214, 245, 240, 0.25);
+}
+body[data-theme=nightops] .btn.danger {
+  color: var(--crimson);
+  background: rgba(255, 77, 58, 0.06);
+  border: 1px solid rgba(255, 77, 58, 0.5);
+}
+body[data-theme=nightops] .danger-text { color: var(--crimson) !important; }
+
+body[data-theme=nightops] .tile {
+  border-radius: 3px;
+  color: var(--ink);
+  background: linear-gradient(180deg, rgba(14, 26, 30, 0.94), rgba(8, 15, 18, 0.94));
+  border: 1px solid var(--line);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+}
+body[data-theme=nightops] .tile .glyph { color: var(--gold); text-shadow: 0 0 12px rgba(62, 230, 208, 0.6); font-family: var(--mono); }
+body[data-theme=nightops] .tile b { font-family: var(--heading); text-transform: uppercase; letter-spacing: 0.18em; font-size: 14px; }
+body[data-theme=nightops] .tile small { color: var(--ink-soft); font-size: 12.5px; }
+
+/* ---------- Lists ---------- */
+body[data-theme=nightops] .entry canvas { box-shadow: 0 0 0 1px var(--line); }
+body[data-theme=nightops] .end-row img,
+body[data-theme=nightops] .end-row .noimg { border-radius: 2px; box-shadow: 0 0 0 1px var(--line); background: #0b1518; }
+body[data-theme=nightops] .chev { color: var(--gold-lo); font-family: var(--mono); }
+body[data-theme=nightops] .flyer-tag { color: var(--crimson); }
+body[data-theme=nightops] .pin-row {
+  color: var(--ink-soft);
+  border-left: 2px solid var(--amber);
+  background: linear-gradient(90deg, rgba(255, 176, 32, 0.1), transparent);
+  font-family: var(--mono);
+  font-size: 13px;
+}
+body[data-theme=nightops] .pin-row b { color: var(--amber); font-family: var(--mono); letter-spacing: 0.1em; text-transform: uppercase; }
+body[data-theme=nightops] .pin-row i { color: var(--ink); font-style: normal; }
+body[data-theme=nightops] .pin-row .flag { color: var(--amber); }
+body[data-theme=nightops] .foot { color: var(--line); }
+body[data-theme=nightops] .foot button { color: var(--gold); font-family: var(--mono); font-size: 13px; letter-spacing: 0.24em; text-transform: uppercase; }
+
+/* ---------- Forms ---------- */
+body[data-theme=nightops] .field > span:first-child {
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.22em;
+  color: var(--gold-lo);
+}
+body[data-theme=nightops] .field.row > span:first-child { font-family: var(--body); letter-spacing: 0; color: var(--ink); font-size: 15px; text-transform: none; }
+body[data-theme=nightops] input[type=text],
+body[data-theme=nightops] input[type=number],
+body[data-theme=nightops] input[type=datetime-local],
+body[data-theme=nightops] select,
+body[data-theme=nightops] textarea {
+  border-radius: 2px;
+  border: 1px solid rgba(62, 230, 208, 0.3);
+  background: rgba(0, 0, 0, 0.4);
+  color: var(--ink);
+  box-shadow: none;
+  font-family: var(--mono);
+  font-size: 15px;
+  color-scheme: dark;
+}
+body[data-theme=nightops] input:focus,
+body[data-theme=nightops] select:focus,
+body[data-theme=nightops] textarea:focus { outline: none; border-color: var(--gold); box-shadow: 0 0 0 3px rgba(62, 230, 208, 0.15); }
+body[data-theme=nightops] select {
+  background-image: linear-gradient(45deg, transparent 50%, var(--gold) 50%), linear-gradient(135deg, var(--gold) 50%, transparent 50%);
+  background-position: calc(100% - 18px) 50%, calc(100% - 12px) 50%;
+  background-size: 6px 6px;
+  background-repeat: no-repeat;
+}
+body[data-theme=nightops] .check input { accent-color: var(--gold); }
+
+body[data-theme=nightops] .chip,
+body[data-theme=nightops] .filters .chip,
+body[data-theme=nightops] .fpanel .chip {
+  border-radius: 2px;
+  font-family: var(--mono);
+  font-size: 12.5px;
+  letter-spacing: 0.06em;
+  color: var(--ink-soft);
+  background: rgba(0, 0, 0, 0.35);
+  border: 1px solid rgba(62, 230, 208, 0.22);
+}
+body[data-theme=nightops] .chip.on,
+body[data-theme=nightops] .filters .chip.on,
+body[data-theme=nightops] .fpanel .chip.on {
+  color: #031c19;
+  background: var(--gold);
+  border-color: #9ffaee;
+  box-shadow: 0 0 10px rgba(62, 230, 208, 0.35);
+}
+
+body[data-theme=nightops] .target-card.on { outline: 1px solid var(--gold); outline-offset: 3px; box-shadow: 0 0 18px rgba(62, 230, 208, 0.25); }
+body[data-theme=nightops] .target-card small { color: var(--ink-soft); }
+body[data-theme=nightops] .preview canvas,
+body[data-theme=nightops] .target-card canvas { box-shadow: 0 0 0 1px var(--line); }
+body[data-theme=nightops] .stepper button { border-radius: 2px; border-color: rgba(62, 230, 208, 0.4); background: transparent; color: var(--gold); }
+body[data-theme=nightops] .stepper b { font-family: var(--mono); }
+body[data-theme=nightops] .swatch { box-shadow: 0 0 0 1.5px #061014, 0 0 0 2.5px rgba(214, 245, 240, 0.25); }
+body[data-theme=nightops] .swatch.flyer { background: #1a0a08; box-shadow: 0 0 0 2px var(--crimson); }
+
+/* ---------- Charts and numbers ---------- */
+body[data-theme=nightops] .plots canvas,
+body[data-theme=nightops] .multiples canvas,
+body[data-theme=nightops] #heat,
+body[data-theme=nightops] .trend canvas { border-radius: 2px; box-shadow: 0 0 0 1px var(--line); }
+body[data-theme=nightops] figcaption { font-family: var(--mono); font-style: normal; font-size: 11.5px; letter-spacing: 0.06em; color: var(--ink-soft); }
+body[data-theme=nightops] .multiples figcaption { color: var(--ink); }
+body[data-theme=nightops] .legend { color: var(--ink); font-family: var(--mono); font-size: 12px; }
+body[data-theme=nightops] .legend .flagkey { color: var(--amber); }
+body[data-theme=nightops] .ramp { color: var(--ink-soft); font-family: var(--mono); font-size: 11.5px; }
+body[data-theme=nightops] .ramp i { box-shadow: 0 0 0 1px var(--line); }
+body[data-theme=nightops] .parchment h4 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.2em; }
+body[data-theme=nightops] .tip {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--ink);
+  background: rgba(3, 8, 10, 0.95);
+  border: 1px solid var(--gold);
+  border-radius: 2px;
+  box-shadow: 0 0 14px rgba(62, 230, 208, 0.25);
+}
+body[data-theme=nightops] .stats div { border-top: 1px solid var(--line); }
+body[data-theme=nightops] .stats dt { font-family: var(--mono); font-size: 10.5px; letter-spacing: 0.22em; color: var(--gold-lo); }
+body[data-theme=nightops] .stats dd {
+  font-family: var(--mono);
+  font-weight: 600;
+  font-size: 18px;
+  color: var(--ink);
+  text-shadow: 0 0 10px rgba(62, 230, 208, 0.25);
+}
+body[data-theme=nightops] .stats dd small { font-family: var(--body); text-shadow: none; }
+body[data-theme=nightops] .spot-table { font-family: var(--mono); font-size: 13px; }
+body[data-theme=nightops] .spot-table th { font-family: var(--mono); font-size: 10.5px; letter-spacing: 0.18em; color: var(--gold-lo); border-bottom-color: var(--line); }
+body[data-theme=nightops] .spot-table td { border-bottom-color: rgba(62, 230, 208, 0.1); }
+
+/* ---------- Photo screens ---------- */
+body[data-theme=nightops] .fbar {
+  background: rgba(5, 10, 12, 0.96);
+  border-bottom: 1px solid var(--line);
+}
+body[data-theme=nightops] .fbar h2 { font-family: var(--heading); font-size: 15px; letter-spacing: 0.28em; text-transform: uppercase; color: var(--ink); }
+body[data-theme=nightops] .fbar .count { font-family: var(--mono); color: var(--gold); }
+body[data-theme=nightops] .icon { border-radius: 2px; color: var(--gold); border: 1px solid rgba(62, 230, 208, 0.4); background: rgba(0, 0, 0, 0.4); font-family: var(--mono); }
+body[data-theme=nightops] .stage-host { background: radial-gradient(circle, #0a1518, #020405); }
+body[data-theme=nightops] .fpanel {
+  color: var(--ink);
+  background: rgba(5, 10, 12, 0.97);
+  border-top: 1px solid var(--line);
+}
+body[data-theme=nightops] .hint { color: var(--ink-soft); font-size: 14px; }
+body[data-theme=nightops] .hint b,
+body[data-theme=nightops] .sel-title b { color: var(--gold); font-family: var(--mono); }
+body[data-theme=nightops] .live { font-family: var(--mono); font-size: 13px; }
+body[data-theme=nightops] .fpanel .field > span:first-child { color: var(--gold-lo); }
+
+/* ---------- Sheets & toast ---------- */
+body[data-theme=nightops] .sheet { border-radius: 4px 4px 0 0; }
+body[data-theme=nightops] .sheet-back { background: rgba(0, 0, 0, 0.7); }
+body[data-theme=nightops] #toast {
+  border-radius: 2px;
+  font-family: var(--mono);
+  font-size: 13px;
+  color: var(--ink);
+  background: rgba(3, 8, 10, 0.96);
+  border: 1px solid var(--gold);
+  box-shadow: 0 0 18px rgba(62, 230, 208, 0.3);
+}

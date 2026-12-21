@@ -1,10 +1,13 @@
 // Offline support: the app shell is cached on install; fonts are cached the
 // first time they load. Bump VERSION whenever a file changes.
-const VERSION = 'greenwood-v1';
+const VERSION = 'greenwood-v2';
 const SHELL = [
   './',
   'index.html',
   'css/style.css',
+  'css/nightops.css',
+  'css/treestand.css',
+  'css/camo.svg',
   'js/app.js',
   'js/targets.js',
   'js/geometry.js',

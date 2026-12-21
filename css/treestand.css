@@ -1,0 +1,328 @@
+/* Treestand: rugged hunting gear. Woodland camo, olive canvas, blaze
+   orange, stenciled type. Applies only when <body data-theme="treestand">. */
+
+body[data-theme=treestand] {
+  --night: #14170e;
+  --ink: #ece5cf;
+  --ink-soft: #b3aa88;
+  --parch: #ece5cf;
+  --parch-2: #cfc6a6;
+  --parch-edge: rgba(236, 229, 207, 0.22);
+  --gold: #ff6a13;
+  --gold-hi: #ff8a3d;
+  --gold-lo: #e05a0c;
+  --moss: #3c4229;
+  --moss-hi: #4a5233;
+  --crimson: #ff3b30;
+  --crimson-hi: #ff5a4f;
+  --line: rgba(236, 229, 207, 0.18);
+  --canvas:
+    repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.018) 0 2px, transparent 2px 4px),
+    repeating-linear-gradient(-45deg, rgba(0, 0, 0, 0.06) 0 2px, transparent 2px 4px),
+    linear-gradient(180deg, #3e4429, #2f3420);
+
+  --display: 'Saira Stencil One', 'Impact', sans-serif;
+  --heading: 'Saira Condensed', 'Arial Narrow', sans-serif;
+  --body: 'Barlow', -apple-system, sans-serif;
+
+  background: var(--night);
+  font-size: 16.5px;
+}
+
+/* Woodland camo, darkened so cards stand out. */
+body[data-theme=treestand] .forest {
+  background:
+    radial-gradient(ellipse 90% 70% at 50% 35%, transparent 40%, rgba(5, 6, 3, 0.6)),
+    linear-gradient(rgba(12, 14, 7, 0.3), rgba(12, 14, 7, 0.45)),
+    url('camo.svg') 0 0 / 260px 260px,
+    #424428;
+}
+body[data-theme=treestand] .forest::after { display: none; }
+body[data-theme=treestand] #app.full { background: #0f110a; }
+
+/* ---------- Header: topo lines on dark rubber, blaze stripe ---------- */
+body[data-theme=treestand] .banner {
+  background:
+    repeating-radial-gradient(ellipse at 25% 140%, transparent 0 13px, rgba(236, 229, 207, 0.06) 13px 14px),
+    repeating-radial-gradient(ellipse at 90% -40%, transparent 0 17px, rgba(236, 229, 207, 0.045) 17px 18px),
+    linear-gradient(180deg, #23271a, #171a10);
+  border-bottom: 4px solid var(--gold);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.6);
+}
+body[data-theme=treestand] .banner h1 {
+  font-family: var(--display);
+  font-weight: 400;
+  font-size: 22px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink);
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.6);
+}
+body[data-theme=treestand] .banner.big h1 { font-family: var(--display); font-size: 30px; line-height: 1.05; }
+body[data-theme=treestand] .banner-sub {
+  font-family: var(--heading);
+  font-style: normal;
+  font-weight: 600;
+  font-size: 13px;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: var(--gold);
+  opacity: 1;
+}
+body[data-theme=treestand] .banner .crest { filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.7)); }
+body[data-theme=treestand] .banner.big .crest { width: 46px; }
+body[data-theme=treestand] .banner-back { color: var(--gold); }
+
+/* ---------- Cards: olive canvas with stitching ---------- */
+body[data-theme=treestand] .parchment {
+  color: var(--ink);
+  border: 1px solid #14170d;
+  border-radius: 5px;
+  background: var(--canvas);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 10px 24px rgba(0, 0, 0, 0.55);
+  outline: 1.5px dashed rgba(236, 229, 207, 0.22);
+  outline-offset: -7px;
+}
+body[data-theme=treestand] .hero h2,
+body[data-theme=treestand] .entry-body b,
+body[data-theme=treestand] .target-card b,
+body[data-theme=treestand] .parchment h4,
+body[data-theme=treestand] .sheet h3 {
+  font-family: var(--heading);
+  font-weight: 700;
+  color: var(--ink);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+body[data-theme=treestand] .hero h2 { font-family: var(--display); font-weight: 400; font-size: 28px; letter-spacing: 0.04em; }
+body[data-theme=treestand] .entry-body b { font-size: 17px; }
+body[data-theme=treestand] .eyebrow {
+  font-family: var(--heading);
+  font-weight: 700;
+  font-size: 13px;
+  color: var(--gold);
+  letter-spacing: 0.24em;
+}
+body[data-theme=treestand] .muted,
+body[data-theme=treestand] .entry-body small { color: var(--ink-soft); }
+body[data-theme=treestand] .entry-body .stat { color: var(--ink); }
+body[data-theme=treestand] .entry-body .stat b,
+body[data-theme=treestand] .live b { font-family: var(--heading); font-weight: 700; color: var(--gold-hi); font-size: 1.1em; text-transform: none; }
+body[data-theme=treestand] .lede,
+body[data-theme=treestand] .empty { font-style: normal; color: var(--parch-2); }
+
+/* Section titles: stenciled, with a blaze tick. */
+body[data-theme=treestand] .rule {
+  font-family: var(--display);
+  font-weight: 400;
+  font-size: 17px;
+  letter-spacing: 0.12em;
+  color: var(--ink);
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.5);
+}
+body[data-theme=treestand] .rule::before { background: linear-gradient(90deg, transparent, var(--gold)); height: 2px; }
+body[data-theme=treestand] .rule::after { background: linear-gradient(90deg, var(--gold), transparent); height: 2px; }
+
+/* ---------- Buttons: molded rubber ---------- */
+body[data-theme=treestand] .btn {
+  border-radius: 5px;
+  font-family: var(--heading);
+  font-weight: 700;
+  font-size: 16px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+body[data-theme=treestand] .btn.big { font-size: 19px; }
+body[data-theme=treestand] .btn.gold {
+  color: #1a0b02;
+  background: linear-gradient(180deg, #ff8a3d, #ff6a13 60%, #e95a08);
+  border: 1px solid #7a2e00;
+  border-bottom-width: 4px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 4px 10px rgba(0, 0, 0, 0.45);
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.25);
+}
+body[data-theme=treestand] .btn.moss {
+  color: var(--ink);
+  background: linear-gradient(180deg, #2c3021, #1d2015);
+  border: 1px solid #0d0f08;
+  border-bottom-width: 3px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 3px 8px rgba(0, 0, 0, 0.4);
+}
+body[data-theme=treestand] .btn.crimson {
+  color: #fff;
+  background: linear-gradient(180deg, #ff5a4f, #e0291f);
+  border: 1px solid #6e0d08;
+  border-bottom-width: 3px;
+}
+body[data-theme=treestand] .btn.plain,
+body[data-theme=treestand] .parchment .btn.plain {
+  color: var(--ink);
+  background: rgba(10, 12, 6, 0.35);
+  border: 1px solid rgba(236, 229, 207, 0.3);
+}
+body[data-theme=treestand] .btn.danger {
+  color: #ffb3ad;
+  background: rgba(60, 10, 6, 0.45);
+  border: 1px solid rgba(255, 59, 48, 0.5);
+}
+body[data-theme=treestand] .danger-text { color: #ff8a80 !important; }
+
+body[data-theme=treestand] .tile {
+  border-radius: 5px;
+  color: var(--ink);
+  background: var(--canvas);
+  border: 1px solid #14170d;
+  outline: 1.5px dashed rgba(236, 229, 207, 0.2);
+  outline-offset: -6px;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.5);
+}
+body[data-theme=treestand] .tile .glyph { color: var(--gold); }
+body[data-theme=treestand] .tile b { font-family: var(--heading); font-weight: 700; text-transform: uppercase; letter-spacing: 0.1em; font-size: 17px; }
+body[data-theme=treestand] .tile small { color: var(--ink-soft); font-size: 13.5px; }
+
+/* ---------- Lists ---------- */
+body[data-theme=treestand] .entry canvas { box-shadow: 0 0 0 2px #14170d; }
+body[data-theme=treestand] .end-row img,
+body[data-theme=treestand] .end-row .noimg { border-radius: 3px; box-shadow: 0 0 0 2px #14170d; background: #23271a; }
+body[data-theme=treestand] .chev { color: var(--gold); }
+body[data-theme=treestand] .flyer-tag { color: #ff8a80; }
+body[data-theme=treestand] .pin-row {
+  color: var(--parch-2);
+  border-left: 4px solid var(--gold);
+  background: linear-gradient(90deg, rgba(20, 23, 13, 0.85), rgba(20, 23, 13, 0.4));
+  border-radius: 0 4px 4px 0;
+}
+body[data-theme=treestand] .pin-row b { color: var(--gold); font-family: var(--heading); font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+body[data-theme=treestand] .pin-row i { color: var(--ink); }
+body[data-theme=treestand] .pin-row .flag { color: var(--gold); }
+body[data-theme=treestand] .foot { color: var(--gold); }
+body[data-theme=treestand] .foot button {
+  color: var(--ink);
+  font-family: var(--heading);
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  text-shadow: 0 2px 2px rgba(0, 0, 0, 0.6);
+}
+
+/* ---------- Forms ---------- */
+body[data-theme=treestand] .field > span:first-child {
+  font-family: var(--heading);
+  font-weight: 700;
+  font-size: 13px;
+  letter-spacing: 0.16em;
+  color: var(--gold-hi);
+}
+body[data-theme=treestand] .field.row > span:first-child { font-family: var(--body); font-weight: 500; letter-spacing: 0; color: var(--ink); font-size: 15.5px; text-transform: none; }
+body[data-theme=treestand] input[type=text],
+body[data-theme=treestand] input[type=number],
+body[data-theme=treestand] input[type=datetime-local],
+body[data-theme=treestand] select,
+body[data-theme=treestand] textarea {
+  border-radius: 4px;
+  border: 1px solid #10120a;
+  background: rgba(10, 12, 6, 0.55);
+  color: var(--ink);
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.45);
+  color-scheme: dark;
+}
+body[data-theme=treestand] input:focus,
+body[data-theme=treestand] select:focus,
+body[data-theme=treestand] textarea:focus { outline: 2px solid var(--gold); outline-offset: 0; }
+body[data-theme=treestand] select {
+  background-image: linear-gradient(45deg, transparent 50%, var(--gold) 50%), linear-gradient(135deg, var(--gold) 50%, transparent 50%);
+  background-position: calc(100% - 18px) 50%, calc(100% - 12px) 50%;
+  background-size: 6px 6px;
+  background-repeat: no-repeat;
+}
+body[data-theme=treestand] .check input { accent-color: var(--gold); }
+
+body[data-theme=treestand] .chip,
+body[data-theme=treestand] .filters .chip,
+body[data-theme=treestand] .fpanel .chip {
+  border-radius: 4px;
+  font-family: var(--heading);
+  font-weight: 600;
+  font-size: 15px;
+  letter-spacing: 0.04em;
+  color: var(--ink);
+  background: rgba(15, 17, 10, 0.75);
+  border: 1px solid rgba(236, 229, 207, 0.22);
+}
+body[data-theme=treestand] .chip.on,
+body[data-theme=treestand] .filters .chip.on,
+body[data-theme=treestand] .fpanel .chip.on {
+  color: #1a0b02;
+  background: var(--gold);
+  border-color: #7a2e00;
+}
+
+body[data-theme=treestand] .target-card.on { outline: 3px solid var(--gold); outline-offset: 2px; }
+body[data-theme=treestand] .target-card small { color: var(--ink-soft); }
+body[data-theme=treestand] .preview canvas,
+body[data-theme=treestand] .target-card canvas { box-shadow: 0 0 0 2px #14170d, 0 4px 10px rgba(0, 0, 0, 0.5); }
+body[data-theme=treestand] .stepper button { border-radius: 4px; border-color: #10120a; background: #23271a; color: var(--gold); }
+body[data-theme=treestand] .stepper b { font-family: var(--heading); font-size: 18px; }
+body[data-theme=treestand] .swatch { box-shadow: 0 0 0 1.5px #11130b, 0 0 0 2.5px rgba(236, 229, 207, 0.3); }
+body[data-theme=treestand] .swatch.flyer { background: #1b1d12; box-shadow: 0 0 0 2px var(--crimson); }
+
+/* ---------- Charts and numbers ---------- */
+body[data-theme=treestand] .plots canvas,
+body[data-theme=treestand] .multiples canvas,
+body[data-theme=treestand] #heat,
+body[data-theme=treestand] .trend canvas { border-radius: 3px; box-shadow: 0 0 0 2px #14170d; }
+body[data-theme=treestand] figcaption { font-style: normal; color: var(--ink-soft); font-family: var(--heading); font-size: 14px; letter-spacing: 0.04em; }
+body[data-theme=treestand] .multiples figcaption { color: var(--ink); }
+body[data-theme=treestand] .legend { color: var(--ink); font-family: var(--heading); font-size: 14.5px; }
+body[data-theme=treestand] .legend .flagkey { color: var(--gold); }
+body[data-theme=treestand] .ramp { color: var(--ink-soft); font-family: var(--heading); }
+body[data-theme=treestand] .ramp i { box-shadow: 0 0 0 1px #14170d; }
+body[data-theme=treestand] .parchment h4 { font-size: 16px; letter-spacing: 0.1em; }
+body[data-theme=treestand] .tip {
+  font-family: var(--heading);
+  font-size: 14px;
+  color: var(--ink);
+  background: rgba(20, 23, 13, 0.97);
+  border: 1px solid var(--gold);
+  border-radius: 4px;
+}
+body[data-theme=treestand] .stats div { border-top: 2px solid rgba(236, 229, 207, 0.14); }
+body[data-theme=treestand] .stats dt { font-family: var(--heading); font-weight: 700; font-size: 12px; letter-spacing: 0.18em; color: var(--gold-hi); }
+body[data-theme=treestand] .stats dd { font-family: var(--heading); font-weight: 700; font-size: 24px; color: var(--ink); line-height: 1.1; }
+body[data-theme=treestand] .stats dd small { font-family: var(--body); font-weight: 400; }
+body[data-theme=treestand] .spot-table { font-family: var(--heading); font-size: 15px; }
+body[data-theme=treestand] .spot-table th { font-family: var(--heading); font-weight: 700; font-size: 12px; letter-spacing: 0.14em; color: var(--gold-hi); border-bottom-color: rgba(236, 229, 207, 0.25); }
+body[data-theme=treestand] .spot-table td { border-bottom-color: rgba(236, 229, 207, 0.1); }
+
+/* ---------- Photo screens ---------- */
+body[data-theme=treestand] .fbar {
+  background: linear-gradient(180deg, #23271a, #171a10);
+  border-bottom: 3px solid var(--gold);
+}
+body[data-theme=treestand] .fbar h2 { font-family: var(--display); font-weight: 400; font-size: 19px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink); }
+body[data-theme=treestand] .fbar .count { font-family: var(--heading); font-weight: 700; color: var(--gold); font-size: 17px; }
+body[data-theme=treestand] .icon { border-radius: 5px; color: var(--gold); border: 1px solid #0d0f08; background: #2a2e1f; }
+body[data-theme=treestand] .stage-host { background: radial-gradient(circle, #23271a, #0b0c07); }
+body[data-theme=treestand] .fpanel {
+  color: var(--ink);
+  background: var(--canvas);
+  border-top: 3px solid var(--gold);
+}
+body[data-theme=treestand] .hint { color: var(--parch-2); }
+body[data-theme=treestand] .hint b,
+body[data-theme=treestand] .sel-title b { color: var(--gold-hi); font-family: var(--heading); font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; }
+body[data-theme=treestand] .fpanel .field > span:first-child { color: var(--gold-hi); }
+
+/* ---------- Sheets & toast ---------- */
+body[data-theme=treestand] .sheet { border-radius: 8px 8px 0 0; outline-offset: -8px; }
+body[data-theme=treestand] .sheet-back { background: rgba(0, 0, 0, 0.65); }
+body[data-theme=treestand] #toast {
+  border-radius: 5px;
+  font-family: var(--heading);
+  font-weight: 600;
+  font-size: 15px;
+  letter-spacing: 0.04em;
+  color: #1a0b02;
+  background: var(--gold);
+  border: 1px solid #7a2e00;
+}

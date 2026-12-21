@@ -189,9 +189,34 @@ export function spotIndex(face, key) {
 }
 
 // Draws the paper and its spots. ctx is in pixels; ppi is pixels per inch.
-export function drawFace(ctx, face, ppi, { paper = '#ece4cf', ox = 0, oy = 0 } = {}) {
+// With wire set, draws outlines only (for dark themes).
+export function drawFace(ctx, face, ppi, { paper = '#ece4cf', ox = 0, oy = 0, wire = null } = {}) {
   ctx.save();
   ctx.translate(ox, oy);
+  if (wire) {
+    ctx.fillStyle = wire.bg;
+    ctx.fillRect(0, 0, face.width * ppi, face.height * ppi);
+    ctx.strokeStyle = wire.paper;
+    ctx.lineWidth = 1;
+    ctx.strokeRect(0.5, 0.5, face.width * ppi - 1, face.height * ppi - 1);
+    const rings = STYLES[face.style].rings;
+    for (const s of face.spots) {
+      rings.forEach((ring, i) => {
+        ctx.beginPath();
+        ctx.arc(s.x * ppi, s.y * ppi, s.r * ring.r * ppi, 0, Math.PI * 2);
+        ctx.strokeStyle = i === 0 || ring.r <= 0.21 ? wire.line : wire.faint;
+        ctx.lineWidth = 1;
+        ctx.stroke();
+      });
+      ctx.beginPath();
+      ctx.moveTo((s.x - s.r) * ppi, s.y * ppi); ctx.lineTo((s.x + s.r) * ppi, s.y * ppi);
+      ctx.moveTo(s.x * ppi, (s.y - s.r) * ppi); ctx.lineTo(s.x * ppi, (s.y + s.r) * ppi);
+      ctx.strokeStyle = wire.faint;
+      ctx.stroke();
+    }
+    ctx.restore();
+    return;
+  }
   ctx.fillStyle = paper;
   ctx.fillRect(0, 0, face.width * ppi, face.height * ppi);
   const style = STYLES[face.style];
