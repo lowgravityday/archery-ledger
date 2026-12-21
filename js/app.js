@@ -1,0 +1,1219 @@
+import { FACE_TYPES, STYLES, CM, defaultTarget, resolve, uid } from './targets.js';
+import { homography, apply, isConvex } from './geometry.js';
+import { assignSpots } from './assign.js';
+import { offsets, summarize, fmtLen, fmtBias, fmtArrow, clock } from './stats.js';
+import { suggestArrows } from './detect.js';
+import { Stage } from './stage.js';
+import { loadImageFile, flattenTight, flatSize, toBlob, blobToCanvas, blobToDataURL, dataURLToBlob } from './photo.js';
+import { drawMark, drawPattern, drawHeat, drawFaceArrows, drawTrend, spotColor, sizeCanvas, EMBER_CSS } from './plots.js';
+import { drawFace } from './targets.js';
+import * as db from './store.js';
+
+const APP_VERSION = '1.0';
+const appEl = document.getElementById('app');
+const sheetEl = document.getElementById('sheet');
+
+// ---------- Data ----------
+const D = {
+  sessions: [],
+  pins: [],
+  targets: [],
+  settings: { units: 'in', distUnit: 'yd', marking: 'auto', alignBy: 'paper' },
+};
+let V = { name: 'home' };   // the screen showing and its own state
+let W = null;               // the end being marked
+let sheet = null;           // an open bottom sheet
+let stage = null;
+const faces = new Map();
+
+const units = () => D.settings.units;
+const faceOf = (s) => {
+  if (!faces.has(s.id)) faces.set(s.id, resolve(s.target));
+  return faces.get(s.id);
+};
+const sessionById = (id) => D.sessions.find((s) => s.id === id);
+const saveSettings = () => db.kvSet('settings', D.settings);
+
+async function boot() {
+  db.persist();
+  const [sessions, pins, targets, settings] = await Promise.all([
+    db.getAll('sessions'), db.getAll('pins'), db.getAll('targets'), db.kvGet('settings'),
+  ]);
+  D.sessions = sessions.sort((a, b) => a.startedAt - b.startedAt);
+  D.pins = pins.sort((a, b) => a.at - b.at);
+  D.targets = targets.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+  Object.assign(D.settings, settings || {});
+  if (!D.targets.length) {
+    const t = { ...defaultTarget('five-corner'), name: 'Five-spot practice face', createdAt: Date.now() };
+    await db.put('targets', t);
+    D.targets.push(t);
+  }
+  render();
+  if ('serviceWorker' in navigator && !['127.0.0.1', 'localhost'].includes(location.hostname)) {
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+  }
+}
+
+// ---------- Helpers ----------
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const fmtDay = (t) => new Date(t).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: new Date(t).getFullYear() === new Date().getFullYear() ? undefined : 'numeric' });
+const fmtShort = (t) => new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+const fmtTime = (t) => new Date(t).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+const toUnits = (inches) => +(units() === 'cm' ? inches * CM : inches).toFixed(2);
+const fromUnits = (v) => (units() === 'cm' ? v / CM : v);
+const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+
+function toast(msg, ms = 2600) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => t.classList.remove('show'), ms);
+}
+
+function go(name, params = {}) {
+  V = { name, ...params };
+  render();
+  window.scrollTo(0, 0);
+}
+
+function sessionArrows(s) {
+  return s.ends.flatMap((e) => e.arrows);
+}
+
+function openSession() {
+  const s = D.sessions[D.sessions.length - 1];
+  if (!s || s.closedAt) return null;
+  const last = Math.max(s.startedAt, ...s.ends.map((e) => e.at));
+  return Date.now() - last < 12 * 3600e3 ? s : null;
+}
+
+const CREST = `<svg viewBox="0 0 64 72" aria-hidden="true">
+  <defs><linearGradient id="gl" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f3d98c"/><stop offset="1" stop-color="#a9822f"/></linearGradient></defs>
+  <path d="M32 3 L60 10 V36 C60 54 46 64 32 69 C18 64 4 54 4 36 V10 Z" fill="#1e3a22" stroke="url(#gl)" stroke-width="3"/>
+  <path d="M32 9 L54 14.5 V36 C54 50 43 58 32 62.5 C21 58 10 50 10 36 V14.5 Z" fill="none" stroke="#c9a24a" stroke-opacity=".45" stroke-width="1"/>
+  <g stroke="url(#gl)" stroke-width="2.4" stroke-linecap="round" fill="none">
+    <path d="M17 52 L47 20"/><path d="M47 52 L17 20"/>
+  </g>
+  <g fill="url(#gl)">
+    <path d="M47 20 l-7 1.5 l5.5 5.5 z"/><path d="M17 20 l7 1.5 l-5.5 5.5 z"/>
+    <path d="M17 52 l-3 -6 l4 1 l1 4 z M17 52 l6 3 l-1 -4 l-4 -1 z"/>
+    <path d="M47 52 l3 -6 l-4 1 l-1 4 z M47 52 l-6 3 l1 -4 l4 -1 z"/>
+  </g>
+  <circle cx="32" cy="36" r="6.5" fill="#f1e3bd" stroke="url(#gl)" stroke-width="1.6"/>
+  <circle cx="32" cy="36" r="3" fill="#8e2a22"/>
+</svg>`;
+
+function banner(title, { back = null, sub = '', big = false } = {}) {
+  return `<header class="banner ${big ? 'big' : ''}">
+    ${back ? `<button class="banner-back" data-act="go" data-to="${back.to}" ${back.id ? `data-id="${back.id}"` : ''} aria-label="Back">‹</button>` : ''}
+    <div class="crest">${CREST}</div>
+    <h1>${title}</h1>
+    ${sub ? `<p class="banner-sub">${sub}</p>` : ''}
+  </header>`;
+}
+
+const rule = (t) => `<h3 class="rule"><span>❦</span> ${t} <span>❦</span></h3>`;
+
+// ---------- Render ----------
+function render() {
+  if (stage) { stage.destroy(); stage = null; }
+  const scr = SCREENS[V.name];
+  appEl.className = `screen-${V.name} ${scr.full ? 'full' : ''}`;
+  document.body.dataset.screen = V.name;
+  appEl.innerHTML = scr.html();
+  scr.mount?.();
+  renderSheet();
+}
+
+function renderSheet() {
+  if (!sheet) { sheetEl.innerHTML = ''; sheetEl.className = ''; return; }
+  sheetEl.className = 'open';
+  sheetEl.innerHTML = `<div class="sheet-back" data-act="close-sheet"></div><div class="sheet parchment" role="dialog">${SHEETS[sheet.name](sheet)}</div>`;
+}
+
+// ---------- Screens ----------
+const SCREENS = {};
+
+SCREENS.home = {
+  html() {
+    const open = openSession();
+    const items = [
+      ...D.sessions.map((s) => ({ t: s.startedAt, s })),
+      ...D.pins.map((p) => ({ t: p.at, p })),
+    ].sort((a, b) => b.t - a.t);
+    return `${banner('The Greenwood Ledger', { big: true, sub: 'A pattern book for the bow' })}
+    <main class="page">
+      <section class="parchment hero">
+        ${open ? `
+          <p class="eyebrow">Session under way</p>
+          <h2>${fmtDay(open.startedAt)}</h2>
+          <p class="muted">${esc(open.target.name)} · ${plural(open.ends.length, 'end')} · ${plural(sessionArrows(open).length, 'arrow')}</p>
+          <button class="btn gold big" data-act="go" data-to="session" data-id="${open.id}">Return to the session</button>
+          <button class="btn plain" data-act="go" data-to="newSession">Begin a new session</button>`
+        : `
+          <p class="eyebrow">Hail, archer</p>
+          <h2>To the butts!</h2>
+          <p class="muted">Begin a session, then photograph each end of six arrows.</p>
+          <button class="btn gold big" data-act="go" data-to="newSession">Begin a session</button>`}
+      </section>
+      <div class="tiles">
+        <button class="tile" data-act="pin-sheet"><span class="glyph">⚑</span><b>Pins set</b><small>Mark a sight adjustment</small></button>
+        <button class="tile" data-act="go" data-to="patterns"><span class="glyph">⚜</span><b>Patterns</b><small>Heat map and trends</small></button>
+      </div>
+      ${rule('The Chronicle')}
+      ${items.length ? `<div class="chronicle">${items.map((it) => it.s ? sessionRow(it.s) : pinRow(it.p)).join('')}</div>`
+        : `<p class="empty">No sessions yet. Your shooting will be written here.</p>`}
+      <nav class="foot">
+        <button data-act="go" data-to="targets">Targets</button>
+        <span>⚜</span>
+        <button data-act="go" data-to="settings">Settings</button>
+      </nav>
+    </main>`;
+  },
+  mount() {
+    for (const c of appEl.querySelectorAll('canvas[data-pattern]')) {
+      const s = sessionById(c.dataset.pattern);
+      const pts = offsets(faceOf(s), sessionArrows(s));
+      drawPattern(c, pts, { size: 66, units: units(), bias: summarize(pts).bias, mini: true });
+    }
+  },
+};
+
+function sessionRow(s) {
+  const arrows = sessionArrows(s);
+  const sum = summarize(offsets(faceOf(s), arrows));
+  return `<button class="entry parchment" data-act="go" data-to="session" data-id="${s.id}">
+    <canvas data-pattern="${s.id}" width="66" height="66"></canvas>
+    <div class="entry-body">
+      <b>${fmtDay(s.startedAt)}</b>
+      <small>${esc(s.target.name)}${s.distance ? ` · ${s.distance} ${s.distUnit}` : ''}</small>
+      <small>${plural(s.ends.length, 'end')} · ${plural(arrows.length, 'arrow')}${sum.flyers ? ` · ${plural(sum.flyers, 'flyer')}` : ''}</small>
+      ${sum.avgMiss != null ? `<small class="stat">Avg miss <b>${fmtLen(sum.avgMiss, units())}</b> · group sits ${fmtBias(sum.bias, units())}</small>` : ''}
+    </div>
+    <span class="chev">›</span>
+  </button>`;
+}
+
+function pinRow(p) {
+  return `<div class="pin-row"><span class="flag">⚑</span><div><b>Pins set</b> · ${fmtDay(p.at)}, ${fmtTime(p.at)}${p.note ? `<br><i>${esc(p.note)}</i>` : ''}</div>
+    <button class="x" data-act="del-pin" data-id="${p.id}" aria-label="Delete pin mark">✕</button></div>`;
+}
+
+// ----- New session -----
+SCREENS.newSession = {
+  html() {
+    V.ns ||= { targetId: D.settings.lastTarget && D.targets.some((t) => t.id === D.settings.lastTarget) ? D.settings.lastTarget : D.targets[0].id, distance: D.settings.lastDistance || '', note: '' };
+    const ns = V.ns;
+    return `${banner('Begin a Session', { back: { to: 'home' } })}
+    <main class="page">
+      ${rule('Choose the target')}
+      <div class="target-list">
+        ${D.targets.map((t) => targetCard(t, t.id === ns.targetId, 'pick-target')).join('')}
+        <button class="btn plain" data-act="new-target" data-return="newSession">+ Add a target</button>
+      </div>
+      ${rule('The range')}
+      <section class="parchment form">
+        <label class="field"><span>Distance</span>
+          <span class="inrow"><input type="number" inputmode="decimal" min="0" data-input="ns-distance" value="${esc(ns.distance)}" placeholder="e.g. 20">
+          ${chips('dist-unit', [['yd', 'yards'], ['m', 'meters']], D.settings.distUnit)}</span>
+        </label>
+        <label class="field"><span>Note <i>(optional)</i></span><input type="text" data-input="ns-note" value="${esc(ns.note)}" placeholder="Bow, weather, how you feel…"></label>
+      </section>
+      <button class="btn gold big" data-act="start-session">Begin</button>
+    </main>`;
+  },
+  mount: mountFaces,
+};
+
+function targetCard(t, selected, act) {
+  const f = resolve(t);
+  return `<button class="target-card parchment ${selected ? 'on' : ''}" data-act="${act}" data-id="${t.id}">
+    <canvas data-face="${t.id}"></canvas>
+    <div><b>${esc(t.name)}</b><small>${FACE_TYPES[t.type].label}</small>
+    <small>${toUnits(f.width)} × ${toUnits(f.height)} ${units()} · ${plural(f.arrowsPerEnd, 'arrow')} an end</small></div>
+  </button>`;
+}
+
+function mountFaces() {
+  for (const c of appEl.querySelectorAll('canvas[data-face]')) {
+    const t = D.targets.find((x) => x.id === c.dataset.face) || V.draft;
+    const f = resolve(t);
+    const w = 64;
+    const ctx = sizeCanvas(c, w, Math.round((w * f.height) / f.width));
+    drawFace(ctx, f, w / f.width);
+  }
+}
+
+function chips(name, opts, value) {
+  return `<span class="chips" role="radiogroup">${opts.map(([v, label]) =>
+    `<button class="chip ${v === value ? 'on' : ''}" role="radio" aria-checked="${v === value}" data-act="chip" data-name="${name}" data-value="${v}">${label}</button>`).join('')}</span>`;
+}
+
+// ----- Targets -----
+SCREENS.targets = {
+  html() {
+    return `${banner('The Targets', { back: { to: 'home' } })}
+    <main class="page">
+      <p class="lede">The faces you shoot at. Sizes matter: they turn the photo into true distances.</p>
+      <div class="target-list">${D.targets.map((t) => targetCard(t, false, 'edit-target')).join('')}</div>
+      <button class="btn gold" data-act="new-target" data-return="targets">+ Add a target</button>
+    </main>`;
+  },
+  mount: mountFaces,
+};
+
+SCREENS.targetEdit = {
+  html() {
+    const d = V.draft;
+    const type = FACE_TYPES[d.type];
+    const f = resolve(d);
+    const isNew = !D.targets.some((t) => t.id === d.id);
+    return `${banner(isNew ? 'A New Target' : 'Edit Target', { back: { to: V.returnTo || 'targets' } })}
+    <main class="page">
+      <section class="parchment form">
+        <label class="field"><span>Layout</span>
+          <select data-change="te-type">${Object.entries(FACE_TYPES).map(([k, t]) => `<option value="${k}" ${k === d.type ? 'selected' : ''}>${t.label}</option>`).join('')}</select>
+          <small class="muted">${type.blurb}</small>
+        </label>
+        <div class="preview"><canvas id="te-preview"></canvas></div>
+        <label class="field"><span>Name</span><input type="text" data-input="te-name" value="${esc(d.name)}"></label>
+      </section>
+      ${rule(`Size (${units() === 'cm' ? 'centimeters' : 'inches'})`)}
+      <section class="parchment form">
+        ${type.params.map((p) => `<label class="field row"><span>${p.label}</span>
+          <span class="inrow"><input type="number" inputmode="decimal" step="0.1" min="0.1" data-input="te-param" data-key="${p.key}" value="${toUnits(d.params[p.key])}"><em>${units()}</em></span></label>`).join('')}
+        <label class="field"><span>Colors</span>
+          <select data-change="te-style">${Object.entries(STYLES).map(([k, s]) => `<option value="${k}" ${k === f.style ? 'selected' : ''}>${s.label}</option>`).join('')}</select>
+        </label>
+      </section>
+      ${rule('Arrows aimed at each spot')}
+      <section class="parchment form">
+        <p class="muted small">How many arrows of each end you aim at each spot. Used to work out which spot an arrow was meant for, so a flyer near another spot still counts against the one you aimed at.</p>
+        ${f.spots.map((s, i) => `<div class="quota"><span class="swatch" style="background:${spotColor(s.key)}"></span><span>${s.label}</span>
+          <span class="stepper"><button data-act="te-quota" data-i="${i}" data-d="-1" aria-label="Fewer">−</button><b>${f.quotas[i]}</b><button data-act="te-quota" data-i="${i}" data-d="1" aria-label="More">+</button></span></div>`).join('')}
+        <p class="muted small">${plural(f.arrowsPerEnd, 'arrow')} an end.</p>
+      </section>
+      <button class="btn gold big" data-act="te-save">Save target</button>
+      ${!isNew && D.targets.length > 1 ? `<button class="btn danger" data-act="te-delete">Delete target</button>` : ''}
+      <p class="muted small center">Changing a target doesn’t alter sessions already shot on it.</p>
+    </main>`;
+  },
+  mount() { drawPreview(); },
+};
+
+function drawPreview() {
+  const c = document.getElementById('te-preview');
+  if (!c) return;
+  const f = resolve(V.draft);
+  const w = Math.min(260, appEl.clientWidth - 80);
+  const ppi = w / Math.max(f.width, f.height);
+  const ctx = sizeCanvas(c, Math.round(f.width * ppi), Math.round(f.height * ppi));
+  drawFace(ctx, f, ppi);
+  ctx.font = '600 11px Cinzel, serif';
+  ctx.textAlign = 'center';
+  f.spots.forEach((s) => {
+    ctx.fillStyle = 'rgba(0,0,0,.55)';
+    ctx.fillText(s.key, s.x * ppi, (s.y + s.r) * ppi + 12);
+  });
+}
+
+// ----- Session -----
+SCREENS.session = {
+  html() {
+    const s = sessionById(V.id);
+    if (!s) return `${banner('Session', { back: { to: 'home' } })}<main class="page"><p class="empty">That session is gone.</p></main>`;
+    const f = faceOf(s);
+    V.mode ||= 'abs';
+    const arrows = sessionArrows(s);
+    const pts = offsets(f, arrows);
+    const sum = summarize(pts);
+    const end = s.closedAt || Math.max(Date.now(), ...s.ends.map((e) => e.at));
+    const pins = D.pins.filter((p) => p.at >= s.startedAt && p.at <= end);
+    const rows = [...s.ends.map((e, i) => ({ t: e.at, e, i })), ...pins.map((p) => ({ t: p.at, p }))].sort((a, b) => a.t - b.t);
+    return `${banner('The Session', { back: { to: 'home' }, sub: fmtDay(s.startedAt) })}
+    <main class="page">
+      <section class="parchment hero">
+        <p class="muted">${esc(s.target.name)}${s.distance ? ` · ${s.distance} ${s.distUnit}` : ''}</p>
+        <label class="btn gold big">Photograph an end<input type="file" accept="image/*" capture="environment" data-change="photo" hidden></label>
+        <div class="duo">
+          <label class="btn moss">Choose a photo<input type="file" accept="image/*" data-change="photo" hidden></label>
+          <button class="btn moss" data-act="mark-blank">Mark by hand</button>
+        </div>
+      </section>
+      ${rule('The Ends')}
+      ${rows.length ? rows.map((r) => r.p ? pinRow(r.p) : endRow(s, f, r.e, r.i)).join('') : `<p class="empty">No ends yet. Shoot six and photograph them.</p>`}
+      <button class="btn plain" data-act="pin-sheet">⚑ Pins set</button>
+      ${arrows.length ? `
+      ${rule('The Pattern')}
+      <section class="parchment">
+        <div class="center">${chips('sess-mode', [['abs', 'Actual size'], ['rel', 'Relative to spot']], V.mode)}</div>
+        <div class="plots">
+          <figure><canvas id="sess-face"></canvas><figcaption>Where they landed</figcaption></figure>
+          <figure><canvas id="sess-pattern"></canvas><figcaption>Every arrow against its own aim point</figcaption></figure>
+        </div>
+        ${legend(f)}
+        ${statsBlock(sum)}
+        ${spotTable(f, pts)}
+      </section>` : ''}
+      ${rule('Notes')}
+      <section class="parchment form">
+        <textarea data-input="sess-note" placeholder="How it went…">${esc(s.note)}</textarea>
+      </section>
+      ${!s.closedAt ? `<button class="btn gold" data-act="close-session">Finish the session</button>` : ''}
+      <button class="btn danger" data-act="del-session">Delete session</button>
+    </main>`;
+  },
+  mount() {
+    const s = sessionById(V.id);
+    if (!s) return;
+    const f = faceOf(s);
+    const arrows = sessionArrows(s);
+    if (!arrows.length) return;
+    const w = Math.min(300, appEl.clientWidth - 70);
+    drawFaceArrows(document.getElementById('sess-face'), f, arrows.map((a) => ({ ...a })), { width: w, labels: false, size: 5.5 });
+    const pts = offsets(f, arrows);
+    drawPattern(document.getElementById('sess-pattern'), pts, { size: w, units: units(), mode: V.mode, bias: summarize(pts).bias });
+  },
+};
+
+function endRow(s, f, e, i) {
+  const sum = summarize(offsets(f, e.arrows));
+  return `<button class="end-row parchment" data-act="edit-end" data-id="${e.id}">
+    ${e.thumb ? `<img src="${e.thumb}" alt="">` : '<span class="noimg"></span>'}
+    <div class="entry-body">
+      <b>End ${i + 1}</b> <small>${fmtTime(e.at)}</small>
+      <small>${plural(e.arrows.length, 'arrow')}${sum.flyers ? ` · <span class="flyer-tag">${plural(sum.flyers, 'flyer')}</span>` : ''}</small>
+      ${sum.avgMiss != null ? `<small class="stat">Avg miss <b>${fmtLen(sum.avgMiss, units())}</b> · group ${fmtLen(sum.spread, units())} · sits ${fmtBias(sum.bias, units())}</small>` : ''}
+    </div><span class="chev">›</span>
+  </button>`;
+}
+
+function legend(f) {
+  return `<div class="legend">${f.spots.map((s) => `<span><i class="swatch" style="background:${spotColor(s.key)}"></i>${s.label}</span>`).join('')}
+    <span><i class="swatch flyer"></i>Flyer</span><span><i class="xmark">+</i>Center of the group</span></div>`;
+}
+
+function statsBlock(sum) {
+  const u = units();
+  if (!sum.n) return `<p class="muted center">All arrows are flyers.</p>`;
+  return `<dl class="stats">
+    <div><dt>Arrows</dt><dd>${sum.total}${sum.flyers ? ` <small>(${plural(sum.flyers, 'flyer')} left out)</small>` : ''}</dd></div>
+    <div><dt>Average miss</dt><dd>${fmtLen(sum.avgMiss, u)}</dd></div>
+    <div><dt>Group sits</dt><dd>${fmtBias(sum.bias, u)}${sum.bias.d >= 0.15 ? ` <small>${clock(sum.bias.dx, sum.bias.dy)}</small>` : ''}</dd></div>
+    <div><dt>Group size</dt><dd>${fmtLen(sum.spread, u)} <small>avg from its center</small></dd></div>
+  </dl>`;
+}
+
+function spotTable(f, pts) {
+  const u = units();
+  const rows = f.spots.map((s) => {
+    const p = pts.filter((q) => q.spot === s.key);
+    if (!p.length) return '';
+    const m = summarize(p);
+    return `<tr><td><i class="swatch" style="background:${spotColor(s.key)}"></i>${s.label}</td><td>${p.length}${m.flyers ? `<small> (${m.flyers}F)</small>` : ''}</td>
+      <td>${fmtLen(m.avgMiss, u)}</td><td>${fmtBias(m.bias, u)}</td></tr>`;
+  }).join('');
+  return `<table class="spot-table"><thead><tr><th>Spot</th><th>Arrows</th><th>Avg miss</th><th>Sits</th></tr></thead><tbody>${rows}</tbody></table>`;
+}
+
+// ----- Line up the photo -----
+SCREENS.align = {
+  full: true,
+  html() {
+    const f = W.face;
+    return `<div class="fbar"><button class="icon" data-act="cancel-end" aria-label="Cancel">✕</button>
+      <h2>Line up the paper</h2><button class="icon" data-act="sheet" data-name="photoHelp" aria-label="Help">?</button></div>
+      <div class="stage-host" id="stage"></div>
+      <div class="fpanel">
+        ${f.refs.spots ? `<div class="center">${chips('align-by', [['paper', 'Paper corners'], ['spots', 'Corner spot centers']], W.align.by)}</div>` : ''}
+        <p class="hint">Drag the four gold pins onto the ${W.align.by === 'paper' ? 'corners of the paper' : 'centers of the four corner spots'}: top left, top right, bottom right, bottom left, as you face the target. The pale outline should sit on the printed spots.</p>
+        <div class="frow">
+          <button class="icon" data-act="zoom" data-f="0.8" aria-label="Zoom out">−</button>
+          <button class="icon" data-act="fit" aria-label="Fit">⤢</button>
+          <button class="icon" data-act="zoom" data-f="1.25" aria-label="Zoom in">+</button>
+          <span class="grow"></span>
+          <button class="btn gold" data-act="align-next">Next ›</button>
+        </div>
+      </div>`;
+  },
+  mount() {
+    stage = new Stage(document.getElementById('stage'), {
+      image: W.src,
+      hit: 36,
+      points: () => W.align.pts.map((p, i) => ({ id: i, x: p[0], y: p[1] })),
+      onDrag: (id, x, y) => { W.align.pts[id] = [x, y]; W.dirty = true; },
+      drawOverlay: drawAlignOverlay,
+    });
+  },
+};
+
+const CORNER_LABELS = ['TL', 'TR', 'BR', 'BL'];
+
+function alignH() {
+  const refs = W.face.refs[W.align.by];
+  return homography(refs, W.align.pts); // paper inches -> photo pixels
+}
+
+function drawAlignOverlay(ctx, s) {
+  const f = W.face;
+  const ok = isConvex(W.align.pts);
+  const H = ok ? alignH() : null;
+  ctx.save();
+  if (H) {
+    const P = (x, y) => apply(H, x, y);
+    const path = (pts) => { ctx.beginPath(); pts.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.closePath(); };
+    const outline = (pts) => {
+      path(pts);
+      ctx.lineWidth = 3.5 / s; ctx.strokeStyle = 'rgba(0,0,0,.55)'; ctx.stroke();
+      ctx.lineWidth = 1.6 / s; ctx.strokeStyle = 'rgba(255,247,220,.95)'; ctx.stroke();
+    };
+    outline(f.refs.paper.map(([x, y]) => P(x, y)));
+    for (const sp of f.spots) {
+      for (const k of [1, 0.5]) {
+        const pts = [];
+        for (let a = 0; a < 48; a++) {
+          const t = (a / 48) * Math.PI * 2;
+          pts.push(P(sp.x + Math.cos(t) * sp.r * k, sp.y + Math.sin(t) * sp.r * k));
+        }
+        outline(pts);
+      }
+      const [cx, cy] = P(sp.x, sp.y);
+      ctx.lineWidth = 1.5 / s; ctx.strokeStyle = 'rgba(255,247,220,.95)';
+      ctx.beginPath(); ctx.moveTo(cx - 6 / s, cy); ctx.lineTo(cx + 6 / s, cy); ctx.moveTo(cx, cy - 6 / s); ctx.lineTo(cx, cy + 6 / s); ctx.stroke();
+    }
+  } else {
+    ctx.beginPath();
+    W.align.pts.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+    ctx.closePath();
+    ctx.setLineDash([6 / s, 5 / s]);
+    ctx.lineWidth = 2 / s; ctx.strokeStyle = '#e05a4a'; ctx.stroke();
+    ctx.setLineDash([]);
+  }
+  W.align.pts.forEach(([x, y], i) => {
+    ctx.beginPath(); ctx.arc(x, y, 15 / s, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(201,162,74,.22)'; ctx.fill();
+    ctx.lineWidth = 3 / s; ctx.strokeStyle = 'rgba(0,0,0,.6)'; ctx.stroke();
+    ctx.lineWidth = 2 / s; ctx.strokeStyle = '#f0cf72'; ctx.stroke();
+    ctx.beginPath(); ctx.arc(x, y, 1.8 / s, 0, Math.PI * 2); ctx.fillStyle = '#f0cf72'; ctx.fill();
+    ctx.font = `700 ${12 / s}px Cinzel, serif`;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    const ly = y + (i < 2 ? -27 : 27) / s;
+    ctx.lineWidth = 3 / s; ctx.strokeStyle = 'rgba(0,0,0,.75)'; ctx.strokeText(CORNER_LABELS[i], x, ly);
+    ctx.fillStyle = '#f6dc8a'; ctx.fillText(CORNER_LABELS[i], x, ly);
+  });
+  ctx.restore();
+}
+
+function initialAlign(face, src, by, session) {
+  // Same camera spot as the last end? Start the pins where they were.
+  const prev = [...(session?.ends || [])].reverse().find((e) => e.align && e.align.w === src.width && e.align.h === src.height && e.align.by === by);
+  if (prev && (!W || prev.id !== W.endId)) return prev.align.pts.map((p) => [...p]);
+  const k = Math.min((src.width * 0.76) / face.width, (src.height * 0.76) / face.height);
+  const ox = (src.width - face.width * k) / 2, oy = (src.height - face.height * k) / 2;
+  return face.refs[by].map(([x, y]) => [ox + x * k, oy + y * k]);
+}
+
+// ----- Mark the arrows -----
+SCREENS.mark = {
+  full: true,
+  html() {
+    const s = sessionById(W.sessionId);
+    const n = W.endId ? s.ends.findIndex((e) => e.id === W.endId) + 1 : s.ends.length + 1;
+    return `<div class="fbar"><button class="icon" data-act="cancel-end" aria-label="Cancel">✕</button>
+      <h2>End ${n}</h2><span class="count" id="mark-count"></span></div>
+      <div class="stage-host" id="stage"></div>
+      <div class="fpanel" id="mark-panel"></div>`;
+  },
+  mount() {
+    stage = new Stage(document.getElementById('stage'), {
+      image: W.flat,
+      hit: 24,
+      points: () => W.arrows.map((a) => ({ id: a.id, x: a.x * W.ppi, y: a.y * W.ppi })),
+      onTapEmpty: (x, y) => {
+        if (W.selected) { W.selected = null; refreshMark(); return; }
+        const a = { id: uid(), x: x / W.ppi, y: y / W.ppi, spot: null, locked: false, flyer: false };
+        W.arrows.push(a);
+        W.dirty = true;
+        reassign();
+        refreshMark();
+      },
+      onTapPoint: (id) => {
+        const a = W.arrows.find((q) => q.id === id);
+        if (a) a.suggested = false;
+        W.selected = W.selected === id ? null : id;
+        refreshMark();
+      },
+      onDrag: (id, x, y) => {
+        const a = W.arrows.find((q) => q.id === id);
+        a.x = x / W.ppi; a.y = y / W.ppi; a.suggested = false;
+        W.dirty = true;
+      },
+      onDragEnd: () => { reassign(); refreshMark(); },
+      drawOverlay: drawMarkOverlay,
+    });
+    refreshMark();
+    if (W.autoSuggest) {
+      W.autoSuggest = false;
+      setTimeout(() => runSuggest(true), 60);
+    }
+  },
+};
+
+function reassign() {
+  W.arrows = assignSpots(W.face, W.arrows);
+}
+
+function drawMarkOverlay(ctx, s) {
+  const f = W.face, p = W.ppi;
+  ctx.save();
+  // Faint guide of where the spots should be, to check the line-up.
+  if (W.hasPhoto) {
+    for (const sp of f.spots) {
+      ctx.beginPath(); ctx.arc(sp.x * p, sp.y * p, sp.r * p, 0, Math.PI * 2);
+      ctx.lineWidth = 1.2 / s; ctx.strokeStyle = 'rgba(255,240,200,.6)'; ctx.setLineDash([5 / s, 5 / s]); ctx.stroke();
+      ctx.setLineDash([]);
+    }
+  }
+  const sel = W.arrows.find((a) => a.id === W.selected);
+  if (sel) { // line from the aim point to the arrow
+    const sp = f.spots.find((q) => q.key === sel.spot);
+    if (sp) {
+      ctx.beginPath(); ctx.moveTo(sp.x * p, sp.y * p); ctx.lineTo(sel.x * p, sel.y * p);
+      ctx.lineWidth = 3 / s; ctx.strokeStyle = 'rgba(0,0,0,.5)'; ctx.stroke();
+      ctx.lineWidth = 1.5 / s; ctx.strokeStyle = '#f0cf72'; ctx.stroke();
+    }
+  }
+  W.arrows.forEach((a, i) => drawMark(ctx, a.x * p, a.y * p, s, {
+    color: spotColor(a.spot), label: i + 1, flyer: a.flyer, suggested: a.suggested, selected: a.id === W.selected,
+  }));
+  ctx.restore();
+}
+
+function refreshMark() {
+  const panel = document.getElementById('mark-panel');
+  if (!panel) return;
+  const f = W.face;
+  document.getElementById('mark-count').textContent = `${W.arrows.length} of ${f.arrowsPerEnd}`;
+  const sel = W.arrows.find((a) => a.id === W.selected);
+  const pending = W.arrows.filter((a) => a.suggested).length;
+  if (sel) {
+    const i = W.arrows.indexOf(sel);
+    const off = offsets(f, [sel])[0];
+    const sp = f.spots.find((q) => q.key === sel.spot);
+    panel.innerHTML = `
+      <p class="sel-title"><b>Arrow ${i + 1}</b> · ${fmtArrow(off, units())} from ${sp ? sp.label.toLowerCase() : '?'}</p>
+      <div class="field"><span class="small muted">Aimed at</span>
+        <span class="chips wrap">
+          <button class="chip ${!sel.locked ? 'on' : ''}" data-act="arrow-spot" data-key="">Auto</button>
+          ${f.spots.map((q) => `<button class="chip ${sel.locked && sel.spot === q.key ? 'on' : ''}" data-act="arrow-spot" data-key="${q.key}"><i class="swatch" style="background:${spotColor(q.key)}"></i>${q.key}</button>`).join('')}
+        </span></div>
+      <div class="frow">
+        <button class="btn ${sel.flyer ? 'crimson' : 'moss'}" data-act="arrow-flyer">${sel.flyer ? '✓ Flyer' : 'Call it a flyer'}</button>
+        <button class="btn plain" data-act="arrow-remove">Remove</button>
+        <span class="grow"></span>
+        <button class="btn gold" data-act="arrow-done">Done</button>
+      </div>`;
+  } else {
+    const sum = summarize(offsets(f, W.arrows));
+    panel.innerHTML = `
+      <p class="hint">${pending ? `<b>${plural(pending, 'suggestion')}</b> (dashed). Drag any that are off onto the hole; tap one to remove it or call it a flyer.`
+        : W.arrows.length ? 'Tap an arrow to call it a flyer or change its spot. Drag to move it.'
+        : 'Tap where each arrow went in. Pinch to zoom; drag a mark to fine-tune it.'}</p>
+      ${sum.avgMiss != null ? `<p class="live">Avg miss <b>${fmtLen(sum.avgMiss, units())}</b> · group ${fmtLen(sum.spread, units())} · sits ${fmtBias(sum.bias, units())}</p>` : ''}
+      <div class="frow">
+        ${W.hasPhoto ? `<button class="btn moss" data-act="suggest">✦ Suggest</button><button class="btn plain" data-act="realign">Re-align</button>` : ''}
+        <span class="grow"></span>
+        ${W.endId ? `<button class="btn plain danger-text" data-act="del-end">Delete</button>` : ''}
+        <button class="btn gold" data-act="save-end" ${W.arrows.length ? '' : 'disabled'}>Save end</button>
+      </div>`;
+  }
+  stage?.draw();
+}
+
+function runSuggest(auto = false) {
+  const f = W.face;
+  const keep = W.arrows.filter((a) => !a.suggested);
+  const want = f.arrowsPerEnd - keep.length;
+  if (want <= 0) { if (!auto) toast('All the arrows are marked already.'); return; }
+  const s = sessionById(W.sessionId);
+  const avoid = s.ends.filter((e) => e.id !== W.endId).flatMap((e) => e.arrows);
+  const found = suggestArrows(W.flat, W.ppi, f, want + keep.length, { avoid })
+    .filter((b) => !keep.some((a) => Math.hypot(a.x - b.x, a.y - b.y) < 0.5))
+    .slice(0, want);
+  W.arrows = [...keep, ...found.map((b) => ({ id: uid(), x: b.x, y: b.y, spot: null, locked: false, flyer: false, suggested: true }))];
+  if (found.length) W.dirty = true;
+  reassign();
+  refreshMark();
+  toast(found.length ? `Suggested ${plural(found.length, 'arrow')}. Check each one.` : 'Couldn’t spot any arrows. Tap them in by hand.');
+}
+
+// ---------- Patterns ----------
+SCREENS.patterns = {
+  html() {
+    V.f ||= { range: 'all', group: 'all', flyers: false, mode: 'abs' };
+    const F = V.f;
+    const data = gather(F);
+    const lastPin = D.pins[D.pins.length - 1];
+    const sum = summarize(data.pts);
+    return `${banner('The Patterns', { back: { to: 'home' } })}
+    <main class="page">
+      <section class="filters">
+        ${chips('f-range', [['all', 'All time'], ['30', '30 days'], ['90', '90 days'], ...(lastPin ? [['pins', 'Since pins set']] : [])], F.range)}
+        ${chips('f-group', [['all', 'All spots'], ['outer', 'Corners'], ['center', 'Center']], F.group)}
+        ${chips('f-mode', [['abs', 'Actual size'], ['rel', 'Relative to spot']], F.mode)}
+        <label class="check"><input type="checkbox" data-change="f-flyers" ${F.flyers ? 'checked' : ''}> Show flyers on the map</label>
+      </section>
+      ${data.pts.length ? `
+      ${rule('The Heat Map')}
+      <section class="parchment">
+        <div class="center"><canvas id="heat"></canvas></div>
+        <div class="ramp"><span>Fewer arrows</span><i style="background:${EMBER_CSS}"></i><span>More</span></div>
+        <p class="muted small center">Every arrow placed against the spot it was aimed at. The cross is the center of all of them.${F.range === 'pins' ? ` Since ${fmtDay(lastPin.at)}.` : ''}</p>
+        ${statsBlock(sum)}
+      </section>
+      ${rule('Spot by Spot')}
+      <section class="parchment">
+        <div class="multiples">${data.spots.map((k) => `<figure class="${['C', 'M', 'T', 'B'].includes(k) ? 'wide' : ''}"><canvas data-spot="${k}"></canvas><figcaption><i class="swatch" style="background:${spotColor(k)}"></i>${data.spotLabels[k]}</figcaption></figure>`).join('')}</div>
+      </section>
+      ${data.rows.length > 1 ? `
+      ${rule('Session by Session')}
+      <section class="parchment">
+        <h4>Miss and group size</h4>
+        <div class="legend"><span><i class="line" style="background:#6b3f16"></i>Average miss</span><span><i class="line dash" style="color:#2f6f3a"></i>Group size</span><span><i class="flagkey">⚑</i>Pins set</span></div>
+        <figure class="trend"><canvas id="trend-miss"></canvas><div class="tip" hidden></div></figure>
+        <p class="muted small">Lower is better for both. When the group is small but the miss stays large, the arrows are landing together in the wrong place: time to move the sight.</p>
+        <h4>Where the group sits</h4>
+        <div class="legend"><span><i class="line" style="background:#2c6a8a"></i>Right (+) / left (−)</span><span><i class="line dash" style="color:#b5512a"></i>High (+) / low (−)</span></div>
+        <figure class="trend"><canvas id="trend-drift"></canvas><div class="tip" hidden></div></figure>
+        <p class="muted small">Zero means centered on the aim point. Watch these jump after a pin change.</p>
+      </section>` : ''}
+      ` : `<p class="empty">No arrows here yet. Shoot an end and your patterns will gather.</p>`}
+      ${rule('Pin Adjustments')}
+      <div class="chronicle">${D.pins.length ? [...D.pins].reverse().map(pinRow).join('') : '<p class="empty">None marked yet.</p>'}</div>
+      <button class="btn moss" data-act="pin-sheet">⚑ Mark pins set</button>
+    </main>`;
+  },
+  mount() {
+    const F = V.f;
+    const data = gather(F);
+    if (!data.pts.length) return;
+    const w = Math.min(340, appEl.clientWidth - 70);
+    const heatPts = F.flyers ? data.pts : data.pts.filter((p) => !p.flyer);
+    drawHeat(document.getElementById('heat'), heatPts, { size: w, units: units(), mode: F.mode, bias: summarize(data.pts).bias });
+    const mw = Math.floor((w - 12) / 2);
+    for (const c of appEl.querySelectorAll('canvas[data-spot]')) {
+      const p = data.pts.filter((q) => q.spot === c.dataset.spot);
+      drawPattern(c, p, { size: mw, units: units(), mode: F.mode, bias: summarize(p).bias });
+    }
+    if (data.rows.length > 1) {
+      const pins = D.pins.filter((p) => data.rows.length && p.at >= data.rows[0].t - 30 * 864e5).map((p) => p.at);
+      trendChart('trend-miss', data.rows, [
+        { key: 'avgMiss', name: 'Average miss', color: '#6b3f16' },
+        { key: 'spread', name: 'Group size', color: '#2f6f3a', dash: [5, 4] },
+      ], pins, w);
+      trendChart('trend-drift', data.rows, [
+        { key: 'bx', name: 'Right / left', color: '#2c6a8a' },
+        { key: 'by', name: 'High / low', color: '#b5512a', dash: [5, 4] },
+      ], pins, w, true);
+    }
+  },
+};
+
+function gather(F) {
+  const now = Date.now();
+  const lastPin = D.pins[D.pins.length - 1];
+  const from = F.range === '30' ? now - 30 * 864e5 : F.range === '90' ? now - 90 * 864e5 : F.range === 'pins' && lastPin ? lastPin.at : 0;
+  const pts = [], rows = [], spotLabels = {};
+  for (const s of D.sessions) {
+    const f = faceOf(s);
+    const sp = [];
+    for (const e of s.ends) {
+      if (e.at < from) continue;
+      for (const o of offsets(f, e.arrows)) {
+        if (F.group !== 'all' && o.group !== F.group) continue;
+        sp.push(o);
+        spotLabels[o.spot] ||= f.spots.find((q) => q.key === o.spot).label;
+      }
+    }
+    if (!sp.length) continue;
+    pts.push(...sp);
+    const m = summarize(sp);
+    rows.push({
+      t: s.startedAt, label: fmtShort(s.startedAt), id: s.id,
+      values: { avgMiss: m.avgMiss, spread: m.spread, bx: m.bias?.dx ?? null, by: m.bias?.dy ?? null },
+    });
+  }
+  const order = ['TL', 'TR', 'T', 'C', 'M', 'BL', 'BR', 'B'];
+  const spots = Object.keys(spotLabels).sort((a, b) => order.indexOf(a) - order.indexOf(b));
+  return { pts, rows, spots, spotLabels };
+}
+
+function trendChart(id, rows, series, pins, width, zero = false) {
+  const c = document.getElementById(id);
+  const res = drawTrend(c, rows, series, pins, { width, height: 200, units: units(), zero });
+  const tip = c.parentElement.querySelector('.tip');
+  const show = (e) => {
+    const r = c.getBoundingClientRect();
+    const x = e.clientX - r.left;
+    let best = null, bd = 22;
+    for (const h of res.hits) { const d = Math.abs(h.x - x); if (d < bd) { bd = d; best = h; } }
+    if (!best) { tip.hidden = true; return; }
+    const row = rows[best.row];
+    tip.hidden = false;
+    tip.innerHTML = `<b>${fmtDay(row.t)}</b>${series.map((s) => {
+      const v = row.values[s.key];
+      if (v == null) return '';
+      const val = zero ? `${v >= 0 ? '+' : '−'}${fmtLen(Math.abs(v), units())}` : fmtLen(v, units());
+      return `<br>${s.name}: ${val}`;
+    }).join('')}`;
+    tip.style.left = Math.min(Math.max(0, res.hits[res.hits.indexOf(best)].x - 70), width - 150) + 'px';
+  };
+  c.addEventListener('pointermove', show);
+  c.addEventListener('pointerdown', show);
+  c.addEventListener('pointerleave', () => { tip.hidden = true; });
+}
+
+// ---------- Settings ----------
+SCREENS.settings = {
+  html() {
+    const st = D.settings;
+    return `${banner('Settings', { back: { to: 'home' } })}
+    <main class="page">
+      <section class="parchment form">
+        <div class="field"><span>Measure in</span>${chips('units', [['in', 'Inches'], ['cm', 'Centimeters']], st.units)}</div>
+        <div class="field"><span>Distances in</span>${chips('dist-unit', [['yd', 'Yards'], ['m', 'Meters']], st.distUnit)}</div>
+        <div class="field"><span>Marking arrows</span>${chips('marking', [['auto', 'Auto-suggest'], ['manual', 'Manual']], st.marking)}
+          <small class="muted">${st.marking === 'auto' ? 'Each photo opens with the arrows it found already marked (dashed) for you to check. You can always tap more in.' : 'You tap every arrow yourself. The ✦ Suggest button is still there when you want it.'}</small></div>
+        <div class="field"><span>Line up photos by</span>${chips('align-default', [['paper', 'Paper corners'], ['spots', 'Corner spot centers']], st.alignBy)}
+          <small class="muted">Spot centers work when the paper’s corners are curled, hidden or out of the frame.</small></div>
+      </section>
+      ${rule('Safekeeping')}
+      <section class="parchment form">
+        <p class="muted small">Everything lives on this device only. Export a backup now and then.</p>
+        <label class="check"><input type="checkbox" id="exp-photos" checked> Include photos (much larger file)</label>
+        <button class="btn moss" data-act="export">Export a backup</button>
+        <label class="btn plain">Import a backup<input type="file" accept="application/json,.json" data-change="import" hidden></label>
+        <p class="muted small" id="usage"></p>
+      </section>
+      <button class="btn danger" data-act="erase">Erase everything</button>
+      <p class="muted small center">The Greenwood Ledger ${APP_VERSION}</p>
+    </main>`;
+  },
+  async mount() {
+    const u = await db.usage();
+    const el = document.getElementById('usage');
+    if (el && u != null) el.textContent = `Using about ${(u / 1048576).toFixed(1)} MB on this device.`;
+  },
+};
+
+// ---------- Sheets ----------
+const SHEETS = {
+  pin() {
+    const now = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+    return `<h3>⚑ Pins set</h3>
+      <p class="muted small">Mark when you move your sight pins. It shows as a flag on your sessions and trends, and you can filter to “since pins set”.</p>
+      <label class="field"><span>When</span><input type="datetime-local" id="pin-at" value="${now}"></label>
+      <label class="field"><span>What changed <i>(optional)</i></span><textarea id="pin-note" placeholder="e.g. 20 yd pin up two clicks, left one"></textarea></label>
+      <div class="frow"><button class="btn plain" data-act="close-sheet">Cancel</button><span class="grow"></span><button class="btn gold" data-act="save-pin">Save</button></div>`;
+  },
+  photoHelp() {
+    return `<h3>Taking a good photo</h3>
+      <ul class="tips">
+        <li>Stand square-on to the target, so the camera looks straight at the middle.</li>
+        <li>Get the whole paper in the frame, with a little room around it.</li>
+        <li>With the arrows still in, aim so the shafts point at you: what you want is where each one goes in.</li>
+        <li>Even light helps the auto-suggest. Harsh shadows from the shafts can confuse it.</li>
+        <li>If the paper’s corners are curled or hidden, line up by the corner spot centers instead.</li>
+      </ul>
+      <button class="btn gold" data-act="close-sheet">Understood</button>`;
+  },
+};
+
+// ---------- Actions ----------
+const ACT = {
+  go: (el) => go(el.dataset.to, el.dataset.id ? { id: el.dataset.id } : {}),
+  sheet: (el) => { sheet = { name: el.dataset.name }; renderSheet(); },
+  'close-sheet': () => { sheet = null; renderSheet(); },
+  'pin-sheet': () => { sheet = { name: 'pin' }; renderSheet(); },
+  async 'save-pin'() {
+    const at = new Date(document.getElementById('pin-at').value).getTime() || Date.now();
+    const note = document.getElementById('pin-note').value.trim();
+    const p = { id: uid(), at, note };
+    await db.put('pins', p);
+    D.pins.push(p);
+    D.pins.sort((a, b) => a.at - b.at);
+    sheet = null;
+    render();
+    toast('Pin adjustment marked.');
+  },
+  async 'del-pin'(el) {
+    if (!confirm('Delete this pin mark?')) return;
+    await db.del('pins', el.dataset.id);
+    D.pins = D.pins.filter((p) => p.id !== el.dataset.id);
+    render();
+  },
+  chip(el) {
+    const { name, value } = el.dataset;
+    const st = D.settings;
+    switch (name) {
+      case 'dist-unit': st.distUnit = value; saveSettings(); break;
+      case 'units': st.units = value; saveSettings(); break;
+      case 'marking': st.marking = value; saveSettings(); break;
+      case 'align-default': st.alignBy = value; saveSettings(); break;
+      case 'sess-mode': V.mode = value; break;
+      case 'f-range': V.f.range = value; break;
+      case 'f-group': V.f.group = value; break;
+      case 'f-mode': V.f.mode = value; break;
+      case 'align-by': {
+        if (value === W.align.by) return;
+        const H = isConvex(W.align.pts) ? alignH() : null;
+        W.align.by = value;
+        if (H) W.align.pts = W.face.refs[value].map(([x, y]) => apply(H, x, y));
+        else W.align.pts = initialAlign(W.face, W.src, value, null);
+        const view = stage && { s: stage.s, tx: stage.tx, ty: stage.ty };
+        render();
+        if (view) { Object.assign(stage, view); stage.draw(); }
+        return;
+      }
+    }
+    render();
+  },
+  'pick-target': (el) => { V.ns.targetId = el.dataset.id; render(); },
+  'new-target': (el) => go('targetEdit', { draft: { ...defaultTarget('five-corner'), name: 'Five-spot practice face' }, returnTo: el.dataset.return }),
+  'edit-target': (el) => go('targetEdit', { draft: structuredClone(D.targets.find((t) => t.id === el.dataset.id)), returnTo: 'targets' }),
+  'te-quota'(el) {
+    const f = resolve(V.draft);
+    const q = [...f.quotas];
+    const i = +el.dataset.i;
+    q[i] = Math.max(0, Math.min(12, q[i] + +el.dataset.d));
+    if (q.reduce((a, b) => a + b, 0) < 1) return;
+    V.draft.quotas = q;
+    render();
+  },
+  async 'te-save'() {
+    const d = V.draft;
+    d.name = d.name.trim() || FACE_TYPES[d.type].label;
+    d.createdAt ||= Date.now();
+    await db.put('targets', d);
+    const i = D.targets.findIndex((t) => t.id === d.id);
+    if (i >= 0) D.targets[i] = d; else D.targets.push(d);
+    if (V.returnTo === 'newSession') go('newSession', { ns: { targetId: d.id, distance: D.settings.lastDistance || '', note: '' } });
+    else go(V.returnTo || 'targets');
+  },
+  async 'te-delete'() {
+    if (!confirm(`Delete “${V.draft.name}”? Sessions already shot on it keep their copy.`)) return;
+    await db.del('targets', V.draft.id);
+    D.targets = D.targets.filter((t) => t.id !== V.draft.id);
+    go('targets');
+  },
+  async 'start-session'() {
+    const ns = V.ns;
+    const t = D.targets.find((x) => x.id === ns.targetId) || D.targets[0];
+    const s = {
+      id: uid(), startedAt: Date.now(), closedAt: null,
+      target: structuredClone(t), distance: ns.distance ? +ns.distance : null, distUnit: D.settings.distUnit,
+      note: ns.note, ends: [],
+    };
+    D.settings.lastTarget = t.id;
+    D.settings.lastDistance = ns.distance;
+    saveSettings();
+    if (D.sessions.length && !D.sessions[D.sessions.length - 1].closedAt) {
+      const prev = D.sessions[D.sessions.length - 1];
+      prev.closedAt = Math.max(prev.startedAt, ...prev.ends.map((e) => e.at));
+      await db.put('sessions', prev);
+    }
+    await db.put('sessions', s);
+    D.sessions.push(s);
+    go('session', { id: s.id });
+  },
+  async 'close-session'() {
+    const s = sessionById(V.id);
+    s.closedAt = Date.now();
+    await db.put('sessions', s);
+    go('home');
+    toast('Session finished. Well shot.');
+  },
+  async 'del-session'() {
+    const s = sessionById(V.id);
+    if (!confirm(`Delete the session from ${fmtDay(s.startedAt)} and its ${plural(s.ends.length, 'end')}? This can’t be undone.`)) return;
+    for (const e of s.ends) if (e.photoId) await db.del('photos', e.photoId);
+    await db.del('sessions', s.id);
+    D.sessions = D.sessions.filter((x) => x.id !== s.id);
+    faces.delete(s.id);
+    go('home');
+  },
+  'mark-blank'() {
+    const s = sessionById(V.id);
+    const face = faceOf(s);
+    const { ppi, w, h } = flatSize(face);
+    const c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    drawFace(c.getContext('2d'), face, ppi);
+    W = { sessionId: s.id, endId: null, face, src: null, align: null, flat: c, ppi, hasPhoto: false, arrows: [], selected: null, dirty: false };
+    go('mark');
+  },
+  async 'edit-end'(el) {
+    const s = sessionById(V.id);
+    const e = s.ends.find((x) => x.id === el.dataset.id);
+    const face = faceOf(s);
+    W = { sessionId: s.id, endId: e.id, face, src: null, align: e.align ? structuredClone(e.align) : null, flat: null, ppi: 0,
+      hasPhoto: false, arrows: structuredClone(e.arrows), selected: null, dirty: false, photoId: e.photoId };
+    const photo = e.photoId ? await db.get('photos', e.photoId) : null;
+    if (photo) {
+      W.flat = await blobToCanvas(photo.flat);
+      W.ppi = W.flat.width / face.width;
+      W.hasPhoto = true;
+      if (photo.orig) W.src = await blobToCanvas(photo.orig);
+    } else {
+      const { ppi, w, h } = flatSize(face);
+      W.flat = document.createElement('canvas');
+      W.flat.width = w; W.flat.height = h;
+      drawFace(W.flat.getContext('2d'), face, ppi);
+      W.ppi = ppi;
+    }
+    go('mark');
+  },
+  'cancel-end'() {
+    if (W.dirty && !confirm('Leave without saving this end?')) return;
+    const id = W.sessionId;
+    W = null;
+    go('session', { id });
+  },
+  zoom: (el) => stage?.zoomBy(+el.dataset.f),
+  fit: () => stage?.fit(),
+  'align-next'() {
+    if (!isConvex(W.align.pts)) { toast('The pins are crossed. Put them clockwise from top left.'); return; }
+    // Keep arrows already marked where they were on the photo.
+    const before = W.flatH ? W.arrows.map((a) => apply(W.flatH, a.x, a.y)) : null;
+    const res = flattenTight(W.src, W.face, W.align.pts, W.align.by);
+    if (!res) { toast('Couldn’t line that up. Try moving the pins.'); return; }
+    W.align.pts = res.pts;
+    W.flat = res.canvas;
+    W.ppi = res.ppi;
+    W.flatH = alignH();
+    W.photoChanged = true;
+    W.hasPhoto = true;
+    if (before) {
+      const back = homography(W.align.pts, W.face.refs[W.align.by]);
+      W.arrows.forEach((a, i) => { [a.x, a.y] = apply(back, before[i][0], before[i][1]); });
+      reassign();
+    } else if (!W.arrows.length && D.settings.marking === 'auto') {
+      W.autoSuggest = true;
+    }
+    go('mark');
+  },
+  realign() {
+    if (!W.src) { toast('This end was saved without its original photo, so it can’t be re-aligned.'); return; }
+    if (!W.align) W.align = { by: D.settings.alignBy, pts: initialAlign(W.face, W.src, D.settings.alignBy, sessionById(W.sessionId)) };
+    W.flatH ||= alignH();
+    go('align');
+  },
+  suggest: () => runSuggest(false),
+  'arrow-spot'(el) {
+    const a = W.arrows.find((q) => q.id === W.selected);
+    if (!el.dataset.key) { a.locked = false; } else { a.locked = true; a.spot = el.dataset.key; }
+    W.dirty = true;
+    reassign();
+    refreshMark();
+  },
+  'arrow-flyer'() {
+    const a = W.arrows.find((q) => q.id === W.selected);
+    a.flyer = !a.flyer;
+    a.suggested = false;
+    W.dirty = true;
+    refreshMark();
+  },
+  'arrow-remove'() {
+    W.arrows = W.arrows.filter((q) => q.id !== W.selected);
+    W.selected = null;
+    W.dirty = true;
+    reassign();
+    refreshMark();
+  },
+  'arrow-done'() { W.selected = null; refreshMark(); },
+  'save-end': () => saveEnd(),
+  async 'del-end'() {
+    if (!confirm('Delete this end? This can’t be undone.')) return;
+    const s = sessionById(W.sessionId);
+    const e = s.ends.find((x) => x.id === W.endId);
+    if (e?.photoId) await db.del('photos', e.photoId);
+    s.ends = s.ends.filter((x) => x.id !== W.endId);
+    await db.put('sessions', s);
+    W = null;
+    go('session', { id: s.id });
+  },
+  export: () => exportBackup(),
+  async erase() {
+    if (!confirm('Erase every session, pin mark, target and photo on this device? This can’t be undone.')) return;
+    if (!confirm('Really erase everything?')) return;
+    await db.eraseAll();
+    location.reload();
+  },
+};
+
+const CHANGE = {
+  async photo(el) {
+    const file = el.files?.[0];
+    el.value = '';
+    if (!file) return;
+    const s = sessionById(V.id);
+    try {
+      toast('Opening the photo…', 1200);
+      const src = await loadImageFile(file);
+      const face = faceOf(s);
+      const by = D.settings.alignBy === 'spots' && face.refs.spots ? 'spots' : 'paper';
+      W = { sessionId: s.id, endId: null, face, src, flat: null, ppi: 0, hasPhoto: true, arrows: [], selected: null, dirty: true };
+      W.align = { by, pts: initialAlign(face, src, by, s) };
+      go('align');
+    } catch (e) {
+      toast(e.message || 'Couldn’t open that photo.');
+    }
+  },
+  'te-type'(el) {
+    const keepName = V.draft.name !== FACE_TYPES[V.draft.type].label && V.draft.name !== 'Five-spot practice face';
+    const fresh = defaultTarget(el.value);
+    V.draft = { ...fresh, id: V.draft.id, createdAt: V.draft.createdAt, name: keepName ? V.draft.name : fresh.name };
+    render();
+  },
+  'te-style'(el) { V.draft.style = el.value; drawPreview(); },
+  'f-flyers'(el) { V.f.flyers = el.checked; render(); },
+  async import(el) {
+    const file = el.files?.[0];
+    el.value = '';
+    if (!file) return;
+    try {
+      const data = JSON.parse(await file.text());
+      if (data.app !== 'greenwood-ledger') throw new Error('That isn’t a Greenwood Ledger backup.');
+      if (!confirm(`Import ${plural(data.sessions.length, 'session')} and ${plural(data.pins.length, 'pin mark')}? Anything with the same id here is replaced.`)) return;
+      for (const s of data.sessions) await db.put('sessions', s);
+      for (const p of data.pins) await db.put('pins', p);
+      for (const t of data.targets) await db.put('targets', t);
+      for (const [id, ph] of Object.entries(data.photos || {})) {
+        await db.put('photos', { id, flat: await dataURLToBlob(ph.flat), orig: ph.orig ? await dataURLToBlob(ph.orig) : null });
+      }
+      location.reload();
+    } catch (e) {
+      toast(e.message || 'Couldn’t read that backup.');
+    }
+  },
+};
+
+const INPUT = {
+  'ns-distance': (el) => { V.ns.distance = el.value; },
+  'ns-note': (el) => { V.ns.note = el.value; },
+  'te-name': (el) => { V.draft.name = el.value; },
+  'te-param'(el) {
+    const v = parseFloat(el.value);
+    if (!(v > 0)) return;
+    V.draft.params[el.dataset.key] = fromUnits(v);
+    drawPreview();
+  },
+  'sess-note': debounce(async (el) => {
+    const s = sessionById(V.id);
+    s.note = el.value;
+    await db.put('sessions', s);
+  }, 500),
+};
+
+function debounce(fn, ms) {
+  let t;
+  return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); };
+}
+
+async function saveEnd() {
+  if (!W || W.saving) return;
+  W.saving = true;
+  const btn = document.querySelector('[data-act="save-end"]');
+  if (btn) { btn.disabled = true; btn.textContent = 'Saving…'; }
+  const s = sessionById(W.sessionId);
+  const f = W.face;
+  const arrows = W.arrows.map(({ id, x, y, spot, locked, flyer }) => ({ id, x, y, spot, locked, flyer }));
+  let photoId = W.photoId || null;
+  if (W.src && W.photoChanged) {
+    photoId ||= uid();
+    const orig = await toBlob(shrink(W.src, 1600), 0.8);
+    const flat = await toBlob(W.flat, 0.85);
+    await db.put('photos', { id: photoId, flat, orig });
+  }
+  // Small picture for the list of ends.
+  const tw = 220, th = Math.round((tw * f.height) / f.width);
+  const t = document.createElement('canvas');
+  t.width = tw; t.height = th;
+  const tc = t.getContext('2d');
+  tc.drawImage(W.flat, 0, 0, tw, th);
+  const k = tw / f.width;
+  arrows.forEach((a) => drawMark(tc, a.x * k, a.y * k, 1, { color: spotColor(a.spot), flyer: a.flyer, size: 5 }));
+  const thumb = t.toDataURL('image/jpeg', 0.72);
+
+  const existing = s.ends.find((e) => e.id === W.endId);
+  const align = W.align && W.src ? { by: W.align.by, pts: W.align.pts, w: W.src.width, h: W.src.height } : existing?.align || null;
+  const end = { id: W.endId || uid(), at: existing?.at || Date.now(), photoId, align, arrows, thumb };
+  if (existing) s.ends[s.ends.indexOf(existing)] = end; else s.ends.push(end);
+  s.closedAt = null;
+  await db.put('sessions', s);
+  const n = s.ends.indexOf(end) + 1;
+  W = null;
+  go('session', { id: s.id });
+  toast(`End ${n} saved.`);
+}
+
+function shrink(canvas, max) {
+  const k = Math.min(1, max / Math.max(canvas.width, canvas.height));
+  if (k === 1) return canvas;
+  const c = document.createElement('canvas');
+  c.width = Math.round(canvas.width * k); c.height = Math.round(canvas.height * k);
+  c.getContext('2d').drawImage(canvas, 0, 0, c.width, c.height);
+  return c;
+}
+
+async function exportBackup() {
+  const withPhotos = document.getElementById('exp-photos')?.checked;
+  toast('Gathering your ledger…');
+  const photos = {};
+  if (withPhotos) {
+    for (const p of await db.getAll('photos')) {
+      photos[p.id] = { flat: await blobToDataURL(p.flat), orig: p.orig ? await blobToDataURL(p.orig) : null };
+    }
+  }
+  const data = { app: 'greenwood-ledger', version: 1, exportedAt: Date.now(), sessions: D.sessions, pins: D.pins, targets: D.targets, settings: D.settings, photos };
+  const name = `greenwood-ledger-${new Date().toISOString().slice(0, 10)}.json`;
+  const file = new File([JSON.stringify(data)], name, { type: 'application/json' });
+  if (navigator.canShare?.({ files: [file] })) {
+    try { await navigator.share({ files: [file], title: 'Greenwood Ledger backup' }); return; } catch (e) { if (e.name === 'AbortError') return; }
+  }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(file);
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}
+
+// ---------- Wiring ----------
+for (const root of [appEl, sheetEl]) {
+  root.addEventListener('click', (e) => {
+    const el = e.target.closest('[data-act]');
+    if (!el || el.disabled) return;
+    ACT[el.dataset.act]?.(el, e);
+  });
+  root.addEventListener('change', (e) => {
+    const el = e.target.closest('[data-change]');
+    if (el) CHANGE[el.dataset.change]?.(el, e);
+  });
+  root.addEventListener('input', (e) => {
+    const el = e.target.closest('[data-input]');
+    if (el) INPUT[el.dataset.input]?.(el, e);
+  });
+}
+
+let resizeT;
+window.addEventListener('resize', () => {
+  clearTimeout(resizeT);
+  resizeT = setTimeout(() => { if (!SCREENS[V.name].full) SCREENS[V.name].mount?.(); }, 200);
+});
+
+// For the test page.
+window.__ledger = { D, get W() { return W; }, go, ACT };
+
+boot();

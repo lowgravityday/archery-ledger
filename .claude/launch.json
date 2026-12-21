@@ -1,0 +1,14 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "greenwood-ledger",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": [
+        "/Users/luke/projects/greenwood-archery/tools/serve.py",
+        "8420"
+      ],
+      "port": 8420
+    }
+  ]
+}

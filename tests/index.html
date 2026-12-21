@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Greenwood Ledger tests</title>
+<style>
+  body { font: 14px/1.5 -apple-system, sans-serif; padding: 16px; }
+  .pass { color: #1a7f37; } .fail { color: #b42318; font-weight: 600; }
+  canvas { max-width: 300px; border: 1px solid #ccc; margin: 4px; }
+</style>
+</head>
+<body>
+<h1 id="summary">Running…</h1>
+<ul id="out"></ul>
+<div id="pics"></div>
+<script type="module">
+import { homography, apply, invert, isConvex, warp } from '../js/geometry.js';
+import { defaultTarget, resolve, drawFace } from '../js/targets.js';
+import { assignSpots } from '../js/assign.js';
+import { offsets, summarize, clock, direction, fmtLen } from '../js/stats.js';
+import { flatten, flattenTight } from '../js/photo.js';
+import { suggestArrows } from '../js/detect.js';
+import { fakePhoto } from './fake.js';
+
+const results = [];
+function test(name, fn) {
+  try { const note = fn(); results.push([name, null, note]); }
+  catch (e) { results.push([name, e.message]); }
+}
+function ok(cond, msg) { if (!cond) throw new Error(msg); }
+const near = (a, b, tol = 1e-6) => Math.abs(a - b) <= tol;
+
+// ---- Geometry ----
+test('homography maps the four points exactly', () => {
+  const src = [[10, 20], [300, 35], [280, 260], [25, 240]];
+  const dst = [[0, 0], [24, 0], [24, 24], [0, 24]];
+  const H = homography(src, dst);
+  src.forEach((p, i) => {
+    const [x, y] = apply(H, ...p);
+    ok(near(x, dst[i][0], 1e-6) && near(y, dst[i][1], 1e-6), `point ${i} -> ${x},${y}`);
+  });
+});
+test('inverse undoes the homography', () => {
+  const H = homography([[0, 0], [10, 0], [10, 10], [0, 10]], [[5, 7], [90, 12], [100, 95], [3, 80]]);
+  const Hi = invert(H);
+  const [x, y] = apply(Hi, ...apply(H, 3.3, 6.1));
+  ok(near(x, 3.3, 1e-6) && near(y, 6.1, 1e-6), `${x},${y}`);
+});
+test('crossed pins are not convex', () => {
+  ok(isConvex([[0, 0], [10, 0], [10, 10], [0, 10]]), 'square');
+  ok(!isConvex([[0, 0], [10, 10], [10, 0], [0, 10]]), 'bow tie');
+});
+
+// ---- Spot assignment ----
+const face = resolve(defaultTarget('five-corner'));
+const S = Object.fromEntries(face.spots.map((s) => [s.key, s]));
+const at = (key, dx = 0, dy = 0, extra = {}) => ({ id: key + dx + dy, x: S[key].x + dx, y: S[key].y + dy, ...extra });
+
+test('five-spot: one per corner, two in the center', () => {
+  const arrows = [at('TL', 0.5), at('TR', -0.3, 0.2), at('BR'), at('BL', 1), at('C', 0.4), at('C', -1, 1)];
+  const r = assignSpots(face, arrows);
+  ok(r.map((a) => a.spot).join() === 'TL,TR,BR,BL,C,C', r.map((a) => a.spot).join());
+});
+test('a flyer near the center is charged to the corner it was meant for', () => {
+  // Nothing hit the top-right; three arrows are near the center.
+  const arrows = [at('TL'), at('BR'), at('BL'), at('C', 0.5), at('C', -0.5), at('C', 3.5, -3.5)];
+  const r = assignSpots(face, arrows);
+  ok(r[5].spot === 'TR', `stray went to ${r[5].spot}`);
+  ok(r[3].spot === 'C' && r[4].spot === 'C', 'center pair stays');
+});
+test('a pinned spot is kept', () => {
+  const arrows = [at('C', 0.2, 0, { locked: true, spot: 'TL' })];
+  ok(assignSpots(face, arrows)[0].spot === 'TL');
+});
+test('a seventh arrow still gets a spot', () => {
+  const arrows = [at('TL'), at('TR'), at('BR'), at('BL'), at('C'), at('C', 1), at('TL', 0.3)];
+  const r = assignSpots(face, arrows);
+  ok(r.every((a) => a.spot), 'all assigned');
+  ok(r[6].spot === 'TL', r[6].spot);
+});
+
+// ---- Stats ----
+test('offsets use up as positive', () => {
+  const [o] = offsets(face, [{ ...at('C', 1, -2), spot: 'C' }]); // right 1, up 2 (y down)
+  ok(near(o.dx, 1) && near(o.dy, 2), JSON.stringify(o));
+});
+test('flyers are left out of the group numbers', () => {
+  const pts = [{ dx: 1, dy: 0, d: 1 }, { dx: -1, dy: 0, d: 1 }, { dx: 9, dy: 9, d: 12.7, flyer: true }];
+  const s = summarize(pts);
+  ok(s.n === 2 && s.flyers === 1 && near(s.avgMiss, 1) && near(s.bias.d, 0) && near(s.spread, 1), JSON.stringify(s));
+});
+test('clock and direction words', () => {
+  ok(clock(0, 1) === '12 o’clock' && clock(1, 0) === '3 o’clock' && clock(-1, -1) === '8 o’clock', 'clock');
+  ok(direction(-1, -1) === 'low-left' && direction(0, 2) === 'high' && direction(0.01, 0) === 'dead center', 'direction');
+  ok(fmtLen(1, 'cm') === '2.5 cm', fmtLen(1, 'cm'));
+});
+
+// ---- Auto-suggest on a synthetic photo ----
+function scoreRun(face, truth, found) {
+  const errs = truth.map((t) => Math.min(...found.map((f) => Math.hypot(f.x - t.x, f.y - t.y))));
+  return { hits: errs.filter((e) => e < 0.35).length, worst: Math.max(...errs) };
+}
+
+const corners = [[420, 160], [1230, 210], [1290, 1080], [360, 1020]];
+const truth = [
+  { x: S.TL.x + 0.6, y: S.TL.y - 0.4 },
+  { x: S.TR.x - 1.2, y: S.TR.y + 0.9, nock: '#f2f2f2' },
+  { x: S.BR.x + 0.2, y: S.BR.y + 0.3, nock: '#ff5a1f' },
+  { x: S.BL.x - 2.4, y: S.BL.y + 0.1 },
+  { x: S.C.x + 1.1, y: S.C.y - 0.7 },
+  { x: S.C.x - 0.4, y: S.C.y + 2.2, nock: '#e8e01a' },
+];
+
+for (const [label, jitter] of [['exact pins', 0], ['pins a few pixels off', 4]]) {
+  test(`auto-suggest finds the six arrows (${label})`, () => {
+    const photo = fakePhoto(face, truth, corners);
+    const pins = corners.map(([x, y], i) => [x + (i % 2 ? jitter : -jitter), y + (i < 2 ? jitter : -jitter)]);
+    const t0 = performance.now();
+    const flat = flatten(photo, face, pins, 'paper');
+    const found = suggestArrows(flat.canvas, flat.ppi, face, 6);
+    const ms = Math.round(performance.now() - t0);
+    const s = scoreRun(face, truth, found);
+    if (!jitter) {
+      document.getElementById('pics').append(photo, flat.canvas);
+    }
+    ok(found.length === 6, `found ${found.length}`);
+    ok(s.hits === 6, `${s.hits} of 6 within 0.35 in, worst ${s.worst.toFixed(2)} in`);
+    return `${ms} ms, worst error ${s.worst.toFixed(2)} in`;
+  });
+}
+
+test('auto-suggest on a clean target finds little', () => {
+  const photo = fakePhoto(face, [], corners, { seed: 7 });
+  const flat = flatten(photo, face, corners, 'paper');
+  const found = suggestArrows(flat.canvas, flat.ppi, face, 6);
+  ok(found.length <= 1, `found ${found.length} on an empty target`);
+  return `${found.length} false finds`;
+});
+
+test('lining up by spot centers gives the same picture', () => {
+  const photo = fakePhoto(face, truth, corners);
+  const Hm = homography(face.refs.paper, corners);
+  const pins = face.refs.spots.map(([x, y]) => apply(Hm, x, y));
+  const flat = flatten(photo, face, pins, 'spots');
+  const found = suggestArrows(flat.canvas, flat.ppi, face, 6);
+  const s = scoreRun(face, truth, found);
+  ok(s.hits === 6, `${s.hits} of 6`);
+});
+
+test('fine-tuning recovers pins an inch or more off', () => {
+  const photo = fakePhoto(face, truth, corners);
+  const pins = [[421, 167], [1192, 212], [1238, 1038], [376, 992]];
+  const t0 = performance.now();
+  const tight = flattenTight(photo, face, pins, 'paper');
+  const ms = Math.round(performance.now() - t0);
+  const s = scoreRun(face, truth, suggestArrows(tight.canvas, tight.ppi, face, 6));
+  ok(s.hits === 6 && s.worst < 0.12, `${s.hits} found, worst ${s.worst.toFixed(2)} in`);
+  return `${ms} ms, worst error ${s.worst.toFixed(2)} in`;
+});
+test('fine-tuning on the printed spots fixes sloppy pins', () => {
+  const photo = fakePhoto(face, truth, corners);
+  const pins = corners.map(([x, y], i) => [x + (i % 2 ? 9 : -7), y + (i < 2 ? 8 : -9)]);
+  const loose = scoreRun(face, truth, suggestArrows(flatten(photo, face, pins, 'paper').canvas, flatten(photo, face, pins, 'paper').ppi, face, 6));
+  const tight = flattenTight(photo, face, pins, 'paper');
+  const s = scoreRun(face, truth, suggestArrows(tight.canvas, tight.ppi, face, 6));
+  ok(s.hits === 6 && s.worst < 0.12, `worst ${s.worst.toFixed(2)} in`);
+  return `worst error ${loose.worst.toFixed(2)} in → ${s.worst.toFixed(2)} in`;
+});
+
+window.T = { fakePhoto, face, truth, corners, flatten, suggestArrows };
+const out = document.getElementById('out');
+let failed = 0;
+for (const [name, err, note] of results) {
+  const li = document.createElement('li');
+  li.className = err ? 'fail' : 'pass';
+  li.textContent = `${err ? '✗' : '✓'} ${name}${err ? ' — ' + err : note ? ' — ' + note : ''}`;
+  if (err) failed++;
+  out.append(li);
+}
+document.getElementById('summary').textContent = failed ? `${failed} of ${results.length} failed` : `All ${results.length} passed`;
+</script>
+</body>
+</html>
