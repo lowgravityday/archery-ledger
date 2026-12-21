@@ -9,6 +9,15 @@
         "8420"
       ],
       "port": 8420
+    },
+    {
+      "name": "greenwood-test",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": [
+        "/Users/luke/projects/greenwood-archery/tools/serve.py",
+        "8421"
+      ],
+      "port": 8421
     }
   ]
 }

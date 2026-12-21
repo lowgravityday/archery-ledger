@@ -651,7 +651,8 @@ function runSuggest(auto = false) {
 // ---------- Patterns ----------
 SCREENS.patterns = {
   html() {
-    V.f ||= { range: 'all', group: 'all', flyers: false, mode: 'abs' };
+    V.f ||= { range: 'all', group: 'all', dist: 'all', flyers: false, mode: 'abs' };
+    V.f.dist ||= 'all';
     const F = V.f;
     const data = gather(F);
     const lastPin = D.pins[D.pins.length - 1];
@@ -660,6 +661,7 @@ SCREENS.patterns = {
     <main class="page">
       <section class="filters">
         ${chips('f-range', [['all', 'All time'], ['30', '30 days'], ['90', '90 days'], ...(lastPin ? [['pins', 'Since pins set']] : [])], F.range)}
+        ${chips('f-dist', [['all', 'All distances'], ...DISTANCES.map((d) => [String(d), `${d} ${D.settings.distUnit}`])], F.dist)}
         ${chips('f-group', [['all', 'All spots'], ['outer', 'Corners'], ['center', 'Center']], F.group)}
         ${chips('f-mode', [['abs', 'Actual size'], ['rel', 'Relative to spot']], F.mode)}
         <label class="check"><input type="checkbox" data-change="f-flyers" ${F.flyers ? 'checked' : ''}> Show flyers on the map</label>
@@ -688,7 +690,7 @@ SCREENS.patterns = {
         <figure class="trend"><canvas id="trend-drift"></canvas><div class="tip" hidden></div></figure>
         <p class="muted small">Zero means centered on the aim point. Watch these jump after a pin change.</p>
       </section>` : ''}
-      ` : `<p class="empty">No arrows here yet. Shoot an end and your patterns will gather.</p>`}
+      ` : `<p class="empty">${D.sessions.some((x) => x.ends.length) ? 'No arrows match these filters.' : 'No arrows here yet. Shoot an end and your patterns will gather.'}</p>`}
       ${rule('Pin Adjustments')}
       <div class="chronicle">${D.pins.length ? [...D.pins].reverse().map(pinRow).join('') : '<p class="empty">None marked yet.</p>'}</div>
       <button class="btn moss" data-act="pin-sheet">⚑ Mark pins set</button>
@@ -720,12 +722,24 @@ SCREENS.patterns = {
   },
 };
 
+const DISTANCES = [20, 30, 40, 50, 60];
+
+// Does this session count as shot at distance d (in the chosen distance
+// unit)? Sessions logged in the other unit are converted; within 2 counts.
+function atDistance(s, d) {
+  if (!s.distance) return false;
+  const want = D.settings.distUnit;
+  const v = s.distUnit === want ? s.distance : want === 'm' ? s.distance * 0.9144 : s.distance / 0.9144;
+  return Math.abs(v - d) <= 2;
+}
+
 function gather(F) {
   const now = Date.now();
   const lastPin = D.pins[D.pins.length - 1];
   const from = F.range === '30' ? now - 30 * 864e5 : F.range === '90' ? now - 90 * 864e5 : F.range === 'pins' && lastPin ? lastPin.at : 0;
   const pts = [], rows = [], spotLabels = {};
   for (const s of D.sessions) {
+    if (F.dist && F.dist !== 'all' && !atDistance(s, +F.dist)) continue;
     const f = faceOf(s);
     const sp = [];
     for (const e of s.ends) {
@@ -864,6 +878,7 @@ const ACT = {
       case 'sess-mode': V.mode = value; break;
       case 'f-range': V.f.range = value; break;
       case 'f-group': V.f.group = value; break;
+      case 'f-dist': V.f.dist = value; break;
       case 'f-mode': V.f.mode = value; break;
       case 'align-by': {
         if (value === W.align.by) return;
