@@ -10,7 +10,7 @@ import * as plots from './plots.js';
 import { drawFace } from './targets.js';
 import * as db from './store.js';
 
-const APP_VERSION = '1.6';
+const APP_VERSION = '1.7';
 const appEl = document.getElementById('app');
 const sheetEl = document.getElementById('sheet');
 
@@ -176,6 +176,23 @@ function toast(msg, ms = 2600) {
   toast.timer = setTimeout(() => t.classList.remove('show'), ms);
 }
 
+// Session screen: a copy of "Finish the session" pinned to the bottom while
+// the real button is scrolled out of view; it slides away once you reach it.
+let finishObserver = null;
+function watchFinish() {
+  finishObserver?.disconnect();
+  const inline = document.getElementById('finish-inline');
+  const bar = document.getElementById('finish-bar');
+  if (!inline || !bar) return;
+  finishObserver = new IntersectionObserver(([e]) => {
+    const show = !e.isIntersecting;
+    bar.classList.toggle('show', show);
+    bar.setAttribute('aria-hidden', String(!show));
+    bar.querySelector('button').tabIndex = show ? 0 : -1;
+  });
+  finishObserver.observe(inline);
+}
+
 // ---------- Staying up to date ----------
 // A Home Screen app often just resumes instead of reloading, so it can keep
 // running an old version. Check for a new one whenever the app is opened or
@@ -239,9 +256,10 @@ const CREST = `<svg viewBox="0 0 64 72" aria-hidden="true">
   <circle cx="32" cy="36" r="3" fill="#8e2a22"/>
 </svg>`;
 
-function banner(title, { back = null, sub = '', big = false } = {}) {
+function banner(title, { back = null, sub = '', big = false, action = '' } = {}) {
   return `<header class="banner ${big ? 'big' : ''}">
     ${back ? `<button class="banner-back" data-act="go" data-to="${back.to}" ${back.id ? `data-id="${back.id}"` : ''} aria-label="Back">‹</button>` : ''}
+    ${action}
     <div class="crest">${{ nightops: RETICLE, treestand: BROADHEAD, glass: GLASS_MARK }[theme()] || CREST}</div>
     <h1>${title}</h1>
     ${sub ? `<p class="banner-sub">${sub}</p>` : ''}
@@ -492,7 +510,8 @@ SCREENS.session = {
     const end = s.closedAt || Math.max(Date.now(), ...s.ends.map((e) => e.at));
     const pins = D.pins.filter((p) => p.at >= s.startedAt && p.at <= end);
     const rows = [...s.ends.map((e, i) => ({ t: e.at, e, i })), ...pins.map((p) => ({ t: p.at, p }))].sort((a, b) => a.t - b.t);
-    return `${banner('Session', { back: { to: 'home' }, sub: fmtDay(s.startedAt) })}
+    const pinBtn = `<button class="banner-act" data-act="pin-sheet" aria-label="Set pins"><span class="glyph">${copy().pinGlyph}</span><small>Set pins</small></button>`;
+    return `${banner('Session', { back: { to: 'home' }, sub: fmtDay(s.startedAt), action: pinBtn })}
     <main class="page">
       <section class="parchment hero">
         <p class="muted">${esc(s.target.name)}${s.distance ? ` · ${s.distance} ${s.distUnit}` : ''}</p>
@@ -504,7 +523,6 @@ SCREENS.session = {
       </section>
       ${rule('Ends')}
       ${rows.length ? rows.map((r) => r.p ? pinRow(r.p) : endRow(s, f, r.e, r.i)).join('') : `<p class="empty">No ends yet. Shoot six and photograph them.</p>`}
-      <button class="btn plain" data-act="pin-sheet">⚑ Set pins</button>
       ${arrows.length ? `
       ${rule('Group')}
       <section class="parchment">
@@ -521,13 +539,15 @@ SCREENS.session = {
       <section class="parchment form">
         <textarea data-input="sess-note" placeholder="How it went…">${esc(s.note)}</textarea>
       </section>
-      ${!s.closedAt ? `<button class="btn gold" data-act="close-session">Finish the session</button>` : ''}
+      ${!s.closedAt ? `<button class="btn gold" id="finish-inline" data-act="close-session">Finish the session</button>` : ''}
       <button class="btn danger" data-act="del-session">Delete session</button>
-    </main>`;
+    </main>
+    ${!s.closedAt ? `<div class="pin-bar" id="finish-bar" aria-hidden="true"><button class="btn gold" data-act="close-session" tabindex="-1">Finish the session</button></div>` : ''}`;
   },
   mount() {
     const s = sessionById(V.id);
     if (!s) return;
+    watchFinish();
     const f = faceOf(s);
     const arrows = sessionArrows(s);
     if (!arrows.length) return;

@@ -485,3 +485,28 @@ body[data-screen=mark] #toast, body[data-screen=align] #toast { bottom: 150px; }
   background: rgba(0, 0, 0, 0.25); border: 1px solid rgba(201, 162, 74, 0.45);
 }
 .dist-row output { flex: none; min-width: 58px; text-align: right; font-family: var(--body); font-weight: 600; color: var(--parch); }
+
+/* Pinned "Finish the session" while the real one is off screen. */
+.pin-bar {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 6;
+  display: flex; justify-content: center;
+  padding: 12px 16px calc(max(var(--safe-bottom), 6px) + 10px);
+  background: linear-gradient(180deg, transparent, rgba(5, 9, 6, 0.75) 45%);
+  transform: translateY(110%); transition: transform 0.22s ease;
+  pointer-events: none;
+}
+.pin-bar.show { transform: none; pointer-events: auto; }
+.pin-bar .btn { width: 100%; max-width: 528px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5); }
+body[data-theme=glass] .pin-bar { background: linear-gradient(180deg, transparent, rgba(243, 244, 247, 0.85) 45%); }
+
+/* Header button on the right (Set pins on the session screen). */
+.banner-act {
+  position: absolute; right: 6px; top: calc(var(--safe-top) + 6px);
+  min-width: 52px; padding: 4px 2px;
+  display: flex; flex-direction: column; align-items: center; gap: 1px;
+  color: var(--gold-hi); background: none; border: none;
+}
+.banner-act .glyph { font-size: 22px; line-height: 1.1; }
+.banner-act small { font-family: var(--body); font-size: 10.5px; letter-spacing: 0.04em; color: var(--parch-2); white-space: nowrap; }
+body[data-theme=glass] .banner-act { color: var(--gold); top: calc(var(--safe-top) + 2px); }
+body[data-theme=glass] .banner-act small { color: var(--ink-soft); }
