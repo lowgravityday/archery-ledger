@@ -575,3 +575,14 @@ body[data-theme=treestand] .ftitle h2 { text-indent: 0.08em; }
 .sight-table tr.wind td { border-top: 2px solid var(--line, rgba(127,127,127,.35)); }
 .sight-hint { color: var(--ink); margin: 8px 0; font-size: 14px; background: rgba(201,154,6,.12); padding: 8px 10px; border-radius: 8px; }
 .table-wrap { overflow-x: auto; }
+
+/* Newest-first note, just-added glow, place coordinates */
+body .page .empty.list-order { margin: -6px 0 8px; font-size: 14px; font-style: italic; }
+.end-row.just-added { animation: just-added 3.2s ease-out; }
+@keyframes just-added {
+  0%, 60% { box-shadow: 0 0 0 3px var(--gold-hi, #f0d58a), 0 0 22px 6px var(--gold, #c9a24a); }
+  100% { box-shadow: 0 0 0 0 transparent, 0 0 0 0 transparent; }
+}
+.coords { margin: 6px 0 0; font-size: 14px; color: var(--ink); font-variant-numeric: tabular-nums; }
+.place-row .pr-main { display: flex; flex-direction: column; }
+.place-row .pr-main small { margin-left: 0; font-size: 12px; }

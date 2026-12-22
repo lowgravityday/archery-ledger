@@ -10,7 +10,7 @@ import * as plots from './plots.js';
 import { drawFace } from './targets.js';
 import * as db from './store.js';
 
-const APP_VERSION = '1.14';
+const APP_VERSION = '1.15';
 const appEl = document.getElementById('app');
 const sheetEl = document.getElementById('sheet');
 
@@ -356,7 +356,7 @@ SCREENS.home = {
         <button class="tile" data-act="go" data-to="patterns"><span class="glyph">${C.patternsGlyph}</span><b>Patterns</b><small>Heat map and trends</small></button>
       </div>
       ${rule(C.chronicle)}
-      ${items.length ? `<div class="chronicle">${items.map((it) => it.s ? sessionRow(it.s) : pinRow(it.p)).join('')}</div>`
+      ${items.length ? `<p class="empty list-order">Newest first</p><div class="chronicle">${items.map((it) => it.s ? sessionRow(it.s) : pinRow(it.p)).join('')}</div>`
         : `<p class="empty">No sessions yet. Each one you shoot shows up here.</p>`}
       <nav class="foot">
         <button data-act="go" data-to="targets">Targets</button>
@@ -543,7 +543,7 @@ SCREENS.session = {
     const sum = summarize(pts);
     const end = s.closedAt || Math.max(Date.now(), ...s.ends.map((e) => e.at));
     const pins = D.pins.filter((p) => p.at >= s.startedAt && p.at <= end);
-    const rows = [...s.ends.map((e, i) => ({ t: e.at, e, i })), ...pins.map((p) => ({ t: p.at, p }))].sort((a, b) => a.t - b.t);
+    const rows = [...s.ends.map((e, i) => ({ t: e.at, e, i })), ...pins.map((p) => ({ t: p.at, p }))].sort((a, b) => b.t - a.t);
     const pinBtn = `<button class="banner-act" data-act="pin-sheet" aria-label="Set pins"><span class="glyph">${copy().pinGlyph}</span><small>Set pins</small></button>`;
     return `${banner('Session', { back: { to: 'home' }, sub: fmtDay(s.startedAt), action: pinBtn })}
     <main class="page">
@@ -557,6 +557,7 @@ SCREENS.session = {
         </div>
       </section>
       ${rule('Ends')}
+      ${rows.length ? `<p class="empty list-order">Newest first</p>` : ''}
       ${rows.length ? rows.map((r) => r.p ? pinRow(r.p) : endRow(s, f, r.e, r.i)).join('') : `<p class="empty">No ends yet. Shoot an end and photograph it.</p>`}
       ${arrows.length ? `
       ${rule('Group')}
@@ -595,7 +596,7 @@ SCREENS.session = {
 
 function endRow(s, f, e, i) {
   const sum = summarize(offsets(f, e.arrows));
-  return `<button class="end-row parchment" data-act="edit-end" data-id="${e.id}">
+  return `<button class="end-row parchment${V.glow === e.id ? ' just-added' : ''}" data-act="edit-end" data-id="${e.id}">
     ${e.thumb ? `<img src="${e.thumb}" alt="">` : '<span class="noimg"></span>'}
     <div class="entry-body">
       <b>End ${i + 1}</b> <small>${fmtTime(e.at)}${endDist(s, e) ? ` · ${endDist(s, e).d} ${endDist(s, e).u}` : ''}</small>
@@ -1330,7 +1331,8 @@ SCREENS.settings = {
       </section>
       ${rule('Places')}
       <section class="parchment form">
-        ${places().length ? places().map((p) => `<button class="place-row" data-act="place-edit" data-id="${p.id}"><b>${esc(p.name)}</b><small>${p.alt != null ? fmtAlt(p.alt) : 'no altitude'}</small><span class="chev">›</span></button>`).join('') : '<p class="muted small">No places yet. Add the places you shoot, with their altitude.</p>'}
+        ${places().length ? places().map((p) => `<button class="place-row" data-act="place-edit" data-id="${p.id}"><span class="pr-main"><b>${esc(p.name)}</b>${p.lat != null ? `<small>${p.lat.toFixed(4)}, ${p.lon.toFixed(4)}</small>` : ''}</span><small>${p.alt != null ? fmtAlt(p.alt) : 'no altitude'}</small><span class="chev">›</span></button>`).join('') : '<p class="muted small">No places yet. Add the places you shoot, with their altitude.</p>'}
+        ${places().length ? '<p class="muted small">Tap a place to edit its name, altitude or location.</p>' : ''}
         <button class="btn plain" data-act="place-new" data-for="settings">+ Add a place</button>
       </section>
       ${rule('Sight')}
@@ -1367,7 +1369,8 @@ const SHEETS = {
       <label class="field"><span>Altitude (${altUnit()})</span><input type="number" inputmode="numeric" id="pl-alt" value="${altVal}" placeholder="e.g. ${altUnit() === 'm' ? '2400' : '8000'}"></label>
       <div class="frow"><button class="btn plain" data-act="pl-locate">📍 Use my location</button>
         ${d.lat != null ? `<button class="btn plain" data-act="pl-elev">Look up altitude</button>` : ''}</div>
-      <p class="muted small">${sh.msg ? esc(sh.msg) : d.lat != null ? `Location saved (${d.lat.toFixed(3)}, ${d.lon.toFixed(3)}).` : 'Your phone’s GPS can fill in the altitude. If it can’t, “Look up altitude” asks open-meteo.com for the ground elevation at your location.'}</p>
+      <p class="coords">${d.lat != null ? `Latitude ${d.lat.toFixed(5)}, longitude ${d.lon.toFixed(5)}` : 'No location saved yet.'}</p>
+      <p class="muted small">${sh.msg ? esc(sh.msg) : d.lat != null ? '“Look up altitude” asks open-meteo.com for the ground elevation at these coordinates.' : '“Use my location” saves your phone’s latitude and longitude, and its GPS altitude if it has one.'}</p>
       <div class="frow">${sh.id ? '<button class="btn danger slim" data-act="pl-delete">Delete</button>' : '<button class="btn plain" data-act="close-sheet">Cancel</button>'}<span class="grow"></span><button class="btn gold" data-act="pl-save">Save</button></div>`;
   },
   sessPlace() {
@@ -1844,8 +1847,10 @@ async function saveEnd() {
   const s = sessionById(w.sessionId);
   const n = s.ends.findIndex((e) => e.id === w.endId) + 1;
   W = null;
-  go('session', { id: s.id });
+  go('session', { id: s.id, glow: w.endId });
   if (n) toast(`End ${n} saved.`);
+  // Glow once: later redraws of this screen shouldn't replay it.
+  setTimeout(() => { if (V.name === 'session' && V.glow === w.endId) delete V.glow; }, 3500);
 }
 
 function shrink(canvas, max) {
