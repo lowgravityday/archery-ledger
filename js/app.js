@@ -10,7 +10,7 @@ import * as plots from './plots.js';
 import { drawFace } from './targets.js';
 import * as db from './store.js';
 
-const APP_VERSION = '1.3';
+const APP_VERSION = '1.4';
 const appEl = document.getElementById('app');
 const sheetEl = document.getElementById('sheet');
 
@@ -155,7 +155,7 @@ async function boot() {
   applyTheme();
   render();
   if ('serviceWorker' in navigator && !['127.0.0.1', 'localhost'].includes(location.hostname)) {
-    navigator.serviceWorker.register('sw.js').catch(() => {});
+    watchForUpdates();
   }
 }
 
@@ -176,7 +176,30 @@ function toast(msg, ms = 2600) {
   toast.timer = setTimeout(() => t.classList.remove('show'), ms);
 }
 
+// ---------- Staying up to date ----------
+// A Home Screen app often just resumes instead of reloading, so it can keep
+// running an old version. Check for a new one whenever the app is opened or
+// brought back; when a new version takes over, reload, but never in the
+// middle of lining up a photo or marking an end (wait until you leave).
+let reloadPending = false;
+const busy = () => ['align', 'mark'].includes(V?.name);
+async function watchForUpdates() {
+  try {
+    const reg = await navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' });
+    const had = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!had) return;              // first install, nothing to refresh
+      if (busy()) reloadPending = true; else location.reload();
+    });
+    const check = () => reg.update().catch(() => {});
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check(); });
+    window.addEventListener('focus', check);
+    check();
+  } catch { /* offline support is optional */ }
+}
+
 function go(name, params = {}) {
+  if (reloadPending && !['align', 'mark'].includes(name)) { location.reload(); return; }
   V = { name, ...params };
   render();
   window.scrollTo(0, 0);

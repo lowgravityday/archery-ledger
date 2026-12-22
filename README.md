@@ -42,6 +42,14 @@ After the first visit it works offline. When you push changes, bump
 5. **⚑ Set pins** marks a sight adjustment at that moment. Flags show on the
    session list and trend charts; Patterns can filter to "since set pins".
 
+## Staying up to date
+
+The app works offline (`sw.js` keeps a copy of every file), but always asks
+the server first when online. Each time the app is opened or brought back
+it checks for a new version and reloads to it, waiting if you're lining up
+a photo or marking an end. Settings shows the version you're running. Bump
+`VERSION` in `sw.js` (and `APP_VERSION` in `js/app.js`) with every release.
+
 ## Looks
 
 Settings → **Look** switches between four themes; everything else stays the same.
