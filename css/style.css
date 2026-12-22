@@ -586,3 +586,23 @@ body .page .empty.list-order { margin: -6px 0 8px; font-size: 14px; font-style: 
 .coords { margin: 6px 0 0; font-size: 14px; color: var(--ink); font-variant-numeric: tabular-nums; }
 .place-row .pr-main { display: flex; flex-direction: column; }
 .place-row .pr-main small { margin-left: 0; font-size: 12px; }
+
+/* Mini maps, shot angle */
+.mini-map { display: block; border-radius: 6px; box-shadow: 0 0 0 1px var(--parch-edge); }
+.mini-map.thumb { flex: none; border-radius: 50%; }
+.map-wrap { display: flex; justify-content: center; }
+.map-wrap .mini-map.full { border-radius: 8px; }
+.map-none { flex: none; width: 44px; height: 44px; border-radius: 50%; border: 1px dashed var(--line, rgba(127,127,127,.35)); }
+.area-row { align-items: center; gap: 10px; flex-wrap: wrap; }
+.area-row small { flex: 1; min-width: 160px; font-size: 13px; line-height: 1.35; }
+.place-line { display: inline-flex; align-items: center; gap: 8px; margin: 0 auto; }
+.place-row { gap: 12px; }
+.sight-table td.est { font-style: italic; color: var(--ink-soft); }
+.tile.wide { grid-column: 1 / -1; flex-direction: row; justify-content: center; gap: 12px; padding: 10px; }
+.tile.wide > span:last-child { display: flex; flex-direction: column; align-items: flex-start; text-align: left; }
+.angle-out { padding: 12px 14px; border-radius: 10px; background: rgba(127,127,127,.1); display: flex; flex-direction: column; gap: 2px; }
+.angle-out .big { font-size: 24px; font-family: var(--heading); }
+.angle-out small { color: var(--ink-soft); }
+.angle-out p { margin: 6px 0 0; font-size: 16px; }
+.field span b { float: right; font-family: var(--heading); }
+.sheet input[type=range] { width: 100%; accent-color: var(--gold-lo, #8f6c27); }

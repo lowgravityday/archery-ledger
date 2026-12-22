@@ -9,8 +9,10 @@ import { drawMark, drawPattern, drawHeat, drawFaceArrows, drawTrend, arrowColor,
 import * as plots from './plots.js';
 import { drawFace } from './targets.js';
 import * as db from './store.js';
+import * as terrain from './terrain.js';
+import { pinShift, levelDistance } from './ballistics.js';
 
-const APP_VERSION = '1.15';
+const APP_VERSION = '1.16';
 const appEl = document.getElementById('app');
 const sheetEl = document.getElementById('sheet');
 
@@ -44,7 +46,8 @@ const places = () => (D.settings.places ||= []);
 const altUnit = () => (D.settings.distUnit === 'm' ? 'm' : 'ft');
 const fmtAlt = (ft) => (ft == null ? '' : altUnit() === 'm' ? `${Math.round(ft * 0.3048).toLocaleString()} m` : `${Math.round(ft).toLocaleString()} ft`);
 const placeLabel = (p) => (p ? `${p.name}${p.alt != null ? ` · ${fmtAlt(p.alt)}` : ''}` : '');
-const sight = () => ({ pins: [20, 30, 40, 50, 60], ...(D.settings.sight || {}) });
+const sight = () => ({ pins: [20, 30, 40, 50, 60], fps: null, grains: null, point: 'field', ref: null, ...(D.settings.sight || {}) });
+const setSight = (patch) => { D.settings.sight = { ...sight(), ...patch }; saveSettings(); };
 
 // ---------- Themes ----------
 // The look can be switched in Settings; everything else stays the same.
@@ -165,6 +168,7 @@ async function boot() {
   await rescore();
   applyTheme();
   render();
+  setTimeout(fetchMissingMaps, 1500);
   if ('serviceWorker' in navigator && !['127.0.0.1', 'localhost'].includes(location.hostname)) {
     watchForUpdates();
   }
@@ -313,6 +317,7 @@ function render() {
   document.body.dataset.screen = V.name;
   appEl.innerHTML = scr.html();
   scr.mount?.();
+  drawMaps(appEl);
   renderSheet();
 }
 
@@ -320,9 +325,10 @@ function renderSheet() {
   if (!sheet) { sheetEl.innerHTML = ''; sheetEl.className = ''; return; }
   // Already open: swap the contents only, so the sheet doesn't slide in again.
   const open = sheetEl.querySelector('.sheet');
-  if (open && sheetEl.className === 'open') { open.innerHTML = SHEETS[sheet.name](sheet); return; }
+  if (open && sheetEl.className === 'open') { open.innerHTML = SHEETS[sheet.name](sheet); drawMaps(sheetEl); return; }
   sheetEl.className = 'open';
   sheetEl.innerHTML = `<div class="sheet-back" data-act="close-sheet"></div><div class="sheet parchment" role="dialog">${SHEETS[sheet.name](sheet)}</div>`;
+  drawMaps(sheetEl);
 }
 
 // ---------- Screens ----------
@@ -354,6 +360,7 @@ SCREENS.home = {
       <div class="tiles">
         <button class="tile" data-act="pin-sheet"><span class="glyph">${C.pinGlyph}</span><b>Set pins</b><small>Mark a sight adjustment</small></button>
         <button class="tile" data-act="go" data-to="patterns"><span class="glyph">${C.patternsGlyph}</span><b>Patterns</b><small>Heat map and trends</small></button>
+        <button class="tile wide" data-act="angle-sheet"><span class="glyph">◿</span><span><b>Shot angle</b><small>Uphill or downhill: which pin to use</small></span></button>
       </div>
       ${rule(C.chronicle)}
       ${items.length ? `<p class="empty list-order">Newest first</p><div class="chronicle">${items.map((it) => it.s ? sessionRow(it.s) : pinRow(it.p)).join('')}</div>`
@@ -549,7 +556,7 @@ SCREENS.session = {
     <main class="page">
       <section class="parchment hero">
         <p class="muted">${esc(s.target.name)}${distLabel(s) ? ` · ${distLabel(s)}` : ''}</p>
-        <button class="place-line" data-act="sess-place">${s.place ? `⛰ ${esc(placeLabel(s.place))}` : '⛰ Add where you shot'}</button>
+        <button class="place-line" data-act="sess-place">${mapCanvas(s.place, 'thumb', 40)}<span>${s.place ? `⛰ ${esc(placeLabel(s.place))}` : '⛰ Add where you shot'}</span></button>
         <label class="btn gold big">Photograph an end<input type="file" accept="image/*" capture="environment" data-change="photo" hidden></label>
         <div class="duo">
           <label class="btn moss">Choose a photo<input type="file" accept="image/*" data-change="photo" hidden></label>
@@ -1181,10 +1188,91 @@ function progressSection(F) {
 }
 const aimDir = (b) => fmtBias(b, units()).replace(/^[\d.]+ (in|cm) ?/, '') || 'centered';
 
+// ---------- Mini maps ----------
+// A canvas with data-map draws the contour map around data-lat/data-lon.
+// With no map data on the device and no connection it draws a placeholder,
+// and the map fills in the next time the app is online.
+const MAP_PAL = {
+  sherwood: { paper: '#efe3c4', line: 'rgba(138,106,54,.55)', index: '#6b4a22', text: '#3a2a1c', marker: '#8e2a22', shade: [90, 62, 28], shadeA: 0.55, light: [255, 248, 225], lightA: 0.35 },
+  glass: { paper: '#ffffff', line: 'rgba(100,116,139,.45)', index: '#475569', text: '#0b0d12', marker: '#5b3df5', shade: [51, 65, 85], shadeA: 0.45, light: [255, 255, 255], lightA: 0.4 },
+  nightops: { paper: '#071012', line: 'rgba(62,230,208,.32)', index: '#3ee6d0', text: '#d6f5f0', marker: '#ffb020', shade: [0, 0, 0], shadeA: 0.7, light: [62, 230, 208], lightA: 0.16 },
+  treestand: { paper: '#1c2014', line: 'rgba(236,229,207,.28)', index: '#cfc6a6', text: '#ece5cf', marker: '#ff6a13', shade: [0, 0, 0], shadeA: 0.6, light: [236, 229, 207], lightA: 0.14 },
+};
+const mapPal = () => ({ ...(MAP_PAL[theme()] || MAP_PAL.sherwood), font: getComputedStyle(document.body).fontFamily || 'Georgia, serif' });
+const grids = new Map();
+let mapsWaiting = false;      // a placeholder is showing: redraw when back online
+
+async function mapGrid(lat, lon) {
+  const k = `${lat.toFixed(5)},${lon.toFixed(5)}`;
+  if (grids.has(k)) return grids.get(k);
+  const g = await terrain.grid(lat, lon);
+  if (g) grids.set(k, g);
+  return g;
+}
+
+function drawMaps(root) {
+  for (const c of root.querySelectorAll('canvas[data-map]')) drawMap(c);
+}
+
+async function drawMap(c) {
+  const lat = +c.dataset.lat, lon = +c.dataset.lon;
+  const small = c.dataset.map === 'thumb';
+  const size = +c.dataset.size || Math.min(420, c.parentElement.clientWidth);
+  const pal = mapPal();
+  const label = c.dataset.label || '';
+  if (!small) terrain.placeholder(c, { size, pal, label, lines: [navigator.onLine ? 'Drawing the map…' : ''] });
+  const g = await mapGrid(lat, lon);
+  if (!c.isConnected) return;
+  if (!g) {
+    mapsWaiting = true;
+    terrain.placeholder(c, { size, pal, label, small,
+      lines: navigator.onLine ? ['Couldn’t get the map data.', 'It will try again later.'] : ['Contour map will be drawn', 'the next time you’re online.'] });
+    return;
+  }
+  const others = places().filter((p) => p.lat != null && p.id !== c.dataset.pid && !(p.lat === lat && p.lon === lon))
+    .map((p) => ({ lat: p.lat, lon: p.lon, label: p.name }));
+  terrain.draw(c, g, { size, pal, small, markers: [...others, { lat, lon, label, main: true }] });
+}
+
+const mapCanvas = (p, mode, size, pid) => (p && p.lat != null
+  ? `<canvas class="mini-map ${mode}" data-map="${mode}" data-lat="${p.lat}" data-lon="${p.lon}" data-label="${esc(p.name || '')}"${size ? ` data-size="${size}"` : ''}${pid ? ` data-pid="${pid}"` : ''}></canvas>` : '');
+
+// Back online: fetch map data for places that don't have it yet, so they
+// are ready for the next trip, and fill in any placeholder on screen.
+async function fetchMissingMaps() {
+  if (!navigator.onLine) return;
+  let filled = false;
+  for (const p of places()) {
+    if (p.lat == null) continue;
+    await mapGrid(p.lat, p.lon);
+    if (p.alt == null) {
+      const ft = await terrain.elevationFt(p.lat, p.lon);
+      if (ft != null) { p.alt = ft; filled = true; }
+    }
+  }
+  if (filled) {
+    saveSettings();
+    for (const s of D.sessions) if (s.place && s.place.alt == null && places().some((p) => p.id === s.place.id)) { s.place = placeCopy(s.place.id); await db.put('sessions', s); }
+  }
+  if (mapsWaiting || filled) { mapsWaiting = false; if (!sheet) render(); }
+}
+window.addEventListener('online', fetchMissingMaps);
+
+// "39.7392, -104.9903", "39.7392 N 104.9903 W", or with ° marks.
+function parseCoords(t) {
+  const m = String(t).trim().toUpperCase().match(/^(-?\d+(?:\.\d+)?)\s*°?\s*([NS])?[\s,;]+(-?\d+(?:\.\d+)?)\s*°?\s*([EW])?$/);
+  if (!m) return null;
+  let lat = +m[1], lon = +m[3];
+  if (m[2] === 'S') lat = -Math.abs(lat);
+  if (m[4] === 'W') lon = -Math.abs(lon);
+  if (Math.abs(lat) > 85 || Math.abs(lon) > 180) return null;
+  return { lat, lon };
+}
+
 // ---------- Places: helpers ----------
 function placeCopy(id) {
   const p = places().find((x) => x.id === id);
-  return p ? { id: p.id, name: p.name, alt: p.alt ?? null, lat: p.lat ?? null, lon: p.lon ?? null } : null;
+  return p ? { id: p.id, name: p.name, alt: p.alt ?? null, lat: p.lat ?? null, lon: p.lon ?? null, temp: p.temp ?? null } : null;
 }
 // Places that sessions were shot at (current names where the place still exists).
 function placesUsed() {
@@ -1230,7 +1318,7 @@ function sightSection(F) {
   const adv = sightAdvice(sightArrows(F));
   if (!adv.pins.some((r) => r.n)) {
     return `${rule('Sight Check')}
-      <section class="parchment"><p class="muted small">Shoot ends at your pin distances (${sg.pins.join(', ')} yd)${lastPin ? ` since you set pins on ${fmtShort(lastPin.at)}` : ''} and this shows how far to move each pin.</p></section>`;
+      <section class="parchment sight"><p class="muted small">Shoot ends at your pin distances (${sg.pins.join(', ')} yd)${lastPin ? ` since you set pins on ${fmtShort(lastPin.at)}` : ''} and this shows which way to move each pin.</p>${altitudeCompare(F)}</section>`;
   }
   const rows = adv.pins.map((r) => {
     const where = r.n ? `${fmtLen(Math.abs(r.dy), u)} ${vWord(r.dy)}` : '–';
@@ -1260,21 +1348,59 @@ function sightSection(F) {
 
 // Same pins, different places: how much higher or lower arrows hit.
 function altitudeCompare(F) {
-  const used = placesUsed();
-  if (used.length < 2) return '';
+  const ref = refPlace();
+  const others = places().filter((p) => p.alt != null && p.id !== ref?.id);
+  if (!ref || !others.length) return '';
   const sg = sight();
   const u = units();
-  const per = used.map((p) => ({ p, adv: sightAdvice(sightArrows(F, p.id)) }));
-  const pinRows = sg.pins.map((d) => {
-    const cells = per.map(({ adv }) => adv.pins.find((r) => r.d === d)).map((r) => (r && r.n >= 6 ? r : null));
-    if (cells.filter(Boolean).length < 2) return '';
-    return `<tr><td><b>${d} yd</b></td>${cells.map((r) => `<td>${r ? `${r.dy >= 0 ? '+' : '−'}${fmtLen(Math.abs(r.dy), u)}` : '–'}</td>`).join('')}</tr>`;
-  }).join('');
-  return `<h4>Place by place</h4>
-    ${pinRows ? `<div class="table-wrap"><table class="sight-table"><thead><tr><th>Pin</th>${per.map(({ p }) => `<th>${esc(p.name)}${p.alt != null ? `<br><small>${fmtAlt(p.alt)}</small>` : ''}</th>`).join('')}</tr></thead><tbody>${pinRows}</tbody></table></div>
-    <p class="muted small">Where each pin’s group sits, high (+) or low (−). Thinner air up high means less drag, so arrows usually hit a little higher at long range. Sight in at the place you’ll hunt, or use the difference to know where to hold.</p>`
-    : `<p class="muted small">Shoot the same pins at ${used.map((p) => esc(p.name)).join(' and ')} (6+ arrows each, without moving pins between) to see how altitude shifts your arrows.</p>`}`;
+  const setup = arrowSetup();
+  const measured = (pid) => sightAdvice(sightArrows(F, pid)).pins;
+  const refM = measured(ref.id);
+  const cols = others.map((p) => ({ p, m: measured(p.id) }));
+  let anyMeasured = false;
+  const sign = (v) => (Math.abs(v) < 0.05 ? '0' : `${v >= 0 ? '+' : '−'}${fmtLen(Math.abs(v), u)}`);
+  const rows = sg.pins.map((d) => `<tr><td><b>${d} yd</b></td>${cols.map(({ p, m }) => {
+    const a = m.find((r) => r.d === d), b = refM.find((r) => r.d === d);
+    if (a && b && a.n >= 6 && b.n >= 6) { anyMeasured = true; return `<td><b>${sign(a.dy - b.dy)}</b></td>`; }
+    return `<td class="est">≈ ${sign(pinShift(setup, d, airOf(ref), airOf(p)))}</td>`;
+  }).join('')}</tr>`).join('');
+  const typical = !sg.fps || !sg.grains;
+  return `<h4>Altitude</h4>
+    <p class="muted small">How much higher (+) or lower (−) each pin hits compared with <b>${esc(ref.name)}</b> (${fmtAlt(ref.alt)}${ref.temp != null ? `, ${ref.temp}°F` : ''}), where you sighted in.</p>
+    <div class="table-wrap"><table class="sight-table"><thead><tr><th>Pin</th>${cols.map(({ p }) => `<th>${esc(p.name)}<br><small>${fmtAlt(p.alt)}${p.temp != null ? ` · ${p.temp}°F` : ''}</small></th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>
+    <p class="muted small">≈ is an estimate from the thinner air${typical ? ' for a typical arrow (280 fps, 450 gr). Add your arrow in Settings → Sight' : ` for your ${setup.fps} fps, ${setup.grains} gr arrow`}.${anyMeasured ? ' <b>Bold</b> numbers are measured from your own ends at both places, with the same pins.' : ' Shoot 6+ arrows per pin at both places without moving pins, and it switches to what you really measured.'} Shifts under about half an inch are smaller than a typical group.</p>`;
 }
+
+// ---------- Shot angle ----------
+const angleWord = (deg) => (deg === 0 ? 'Level' : `${Math.abs(deg)}° ${deg > 0 ? 'uphill' : 'downhill'}`);
+function angleAdvice({ d, deg }) {
+  const lv = levelDistance(d, deg);
+  const pins = sight().pins;
+  const r = Math.round(lv);
+  const near = pins.find((p) => Math.abs(p - lv) <= 1.5);
+  let pin;
+  if (near != null) pin = `Use your <b>${near} yd pin</b>.`;
+  else if (lv < pins[0]) pin = `Use your <b>${pins[0]} yd pin</b>, holding a touch low.`;
+  else if (lv > pins[pins.length - 1]) pin = `That’s past your ${pins[pins.length - 1]} yd pin. Hold over it, or get closer.`;
+  else {
+    const lo = [...pins].reverse().find((p) => p < lv), hi = pins.find((p) => p > lv);
+    pin = `Split your <b>${lo}</b> and <b>${hi} yd pins</b>, closer to the ${lv - lo < hi - lv ? lo : hi}.`;
+  }
+  return `<b class="big">Shoots like ${r} yd</b>${d - r >= 1 ? `<small>${d - r} yd less than the line-of-sight distance</small>` : ''}<p>${pin}</p>`;
+}
+
+// ---------- Altitude ----------
+// The place you sighted in at: chosen in Settings, else where you shoot most.
+function refPlace() {
+  const withAlt = places().filter((p) => p.alt != null);
+  const chosen = withAlt.find((p) => p.id === sight().ref);
+  if (chosen) return chosen;
+  const counts = new Map();
+  for (const s of D.sessions) if (s.place) counts.set(s.place.id, (counts.get(s.place.id) || 0) + 1);
+  return [...withAlt].sort((a, b) => (counts.get(b.id) || 0) - (counts.get(a.id) || 0))[0] || null;
+}
+const arrowSetup = () => { const sg = sight(); return { fps: sg.fps || 280, grains: sg.grains || 450, point: sg.point || 'field' }; };
+const airOf = (p) => ({ altFt: p.alt, tempF: p.temp ?? null });
 
 function mountProgress(F, w) {
   const c = document.getElementById('trend-prog');
@@ -1331,13 +1457,22 @@ SCREENS.settings = {
       </section>
       ${rule('Places')}
       <section class="parchment form">
-        ${places().length ? places().map((p) => `<button class="place-row" data-act="place-edit" data-id="${p.id}"><span class="pr-main"><b>${esc(p.name)}</b>${p.lat != null ? `<small>${p.lat.toFixed(4)}, ${p.lon.toFixed(4)}</small>` : ''}</span><small>${p.alt != null ? fmtAlt(p.alt) : 'no altitude'}</small><span class="chev">›</span></button>`).join('') : '<p class="muted small">No places yet. Add the places you shoot, with their altitude.</p>'}
+        ${places().length ? places().map((p) => `<button class="place-row" data-act="place-edit" data-id="${p.id}">${mapCanvas(p, 'thumb', 44, p.id) || '<span class="map-none"></span>'}<span class="pr-main"><b>${esc(p.name)}</b>${p.lat != null ? `<small>${p.lat.toFixed(4)}, ${p.lon.toFixed(4)}</small>` : ''}</span><small>${p.alt != null ? fmtAlt(p.alt) : 'no altitude'}</small><span class="chev">›</span></button>`).join('') : '<p class="muted small">No places yet. Add the places you shoot, with their altitude.</p>'}
         ${places().length ? '<p class="muted small">Tap a place to edit its name, altitude or location.</p>' : ''}
         <button class="btn plain" data-act="place-new" data-for="settings">+ Add a place</button>
       </section>
       ${rule('Sight')}
       <section class="parchment form">
         <label class="field"><span>Pins (yards)</span><input type="text" inputmode="decimal" data-change="sight-pins" value="${sight().pins.join(', ')}"></label>
+        <p class="muted small">Your arrow setup, for the altitude estimate in Sight Check. Leave blank to use a typical one (280 fps, 450 grains).</p>
+        <div class="duo">
+          <label class="field"><span>Arrow speed (fps)</span><input type="number" inputmode="numeric" data-change="sight-fps" value="${sight().fps ?? ''}" placeholder="280"></label>
+          <label class="field"><span>Arrow weight (grains)</span><input type="number" inputmode="numeric" data-change="sight-grains" value="${sight().grains ?? ''}" placeholder="450"></label>
+        </div>
+        <div class="field"><span>Point</span><span class="chips">${[['field', 'Field point'], ['mechanical', 'Mechanical'], ['fixed', 'Fixed blade']].map(([v, l]) =>
+          `<button class="chip ${sight().point === v ? 'on' : ''}" data-act="point-type" data-value="${v}">${l}</button>`).join('')}</span></div>
+        ${places().filter((p) => p.alt != null).length ? `<div class="field"><span>Sighted in at</span><span class="chips">${places().filter((p) => p.alt != null).map((p) =>
+          `<button class="chip ${refPlace()?.id === p.id ? 'on' : ''}" data-act="sight-ref" data-id="${p.id}">${esc(p.name)}</button>`).join('')}</span></div>` : ''}
       </section>
       ${rule('Backup')}
       <section class="parchment form">
@@ -1361,16 +1496,31 @@ SCREENS.settings = {
 
 // ---------- Sheets ----------
 const SHEETS = {
+  angle() {
+    const a = V.angle ||= { d: 40, deg: -20 };
+    return `<h3>◿ Shot angle</h3>
+      <p class="muted small">On a steep shot gravity only pulls over the level distance, so the arrow hits high if you use the line-of-sight pin. Many rangefinders show this as “shoot as” or “angle-compensated” distance.</p>
+      <label class="field"><span>Distance to the animal <b id="ang-d">${a.d} yd</b></span><input type="range" min="10" max="80" step="1" value="${a.d}" data-input="ang-d"></label>
+      <label class="field"><span>Angle <b id="ang-deg">${angleWord(a.deg)}</b></span><input type="range" min="-45" max="45" step="1" value="${a.deg}" data-input="ang-deg"></label>
+      <div class="angle-out" id="ang-out">${angleAdvice(a)}</div>
+      <button class="btn gold" data-act="close-sheet">Done</button>`;
+  },
   place(sh) {
     const d = sh.draft;
     const altVal = d.alt == null ? '' : Math.round(altUnit() === 'm' ? d.alt * 0.3048 : d.alt);
     return `<h3>⛰ ${sh.id ? 'Edit place' : 'New place'}</h3>
       <label class="field"><span>Name</span><input type="text" id="pl-name" value="${esc(d.name)}" placeholder="Home, the club, elk camp…"></label>
       <label class="field"><span>Altitude (${altUnit()})</span><input type="number" inputmode="numeric" id="pl-alt" value="${altVal}" placeholder="e.g. ${altUnit() === 'm' ? '2400' : '8000'}"></label>
+      <label class="field"><span>Coordinates <i>(latitude, longitude)</i></span><input type="text" id="pl-coords" data-change="pl-coords" inputmode="text" autocomplete="off"
+        value="${d.lat != null ? `${d.lat.toFixed(5)}, ${d.lon.toFixed(5)}` : ''}" placeholder="e.g. 39.7392, -104.9903"></label>
       <div class="frow"><button class="btn plain" data-act="pl-locate">📍 Use my location</button>
         ${d.lat != null ? `<button class="btn plain" data-act="pl-elev">Look up altitude</button>` : ''}</div>
-      <p class="coords">${d.lat != null ? `Latitude ${d.lat.toFixed(5)}, longitude ${d.lon.toFixed(5)}` : 'No location saved yet.'}</p>
-      <p class="muted small">${sh.msg ? esc(sh.msg) : d.lat != null ? '“Look up altitude” asks open-meteo.com for the ground elevation at these coordinates.' : '“Use my location” saves your phone’s latitude and longitude, and its GPS altitude if it has one.'}</p>
+      <p class="muted small">${sh.msg ? esc(sh.msg) : d.lat != null ? '“Look up altitude” reads the ground elevation from the map data.' : 'Use your phone’s GPS (works with no signal), or paste coordinates from another map app to set up a place before a trip.'}</p>
+      ${d.lat != null ? `<div class="map-wrap">${mapCanvas(d, 'full', 0, sh.id)}</div>
+        <div class="frow area-row"><button class="btn plain" data-act="pl-area"${navigator.onLine ? '' : ' disabled'}>⤓ Save area for offline</button>
+          <small class="muted">${d.areaSaved ? `About ${d.areaSaved} × ${d.areaSaved} mi saved: places inside it get a map with no signal.` : navigator.onLine ? 'Keeps about 25 mi across of map data on your phone (a few MB) for trips with no signal.' : 'Needs a connection.'}</small></div>` : ''}
+      <label class="field"><span>Typical temperature (°F) <i>(optional)</i></span><input type="number" inputmode="numeric" id="pl-temp" value="${d.temp ?? ''}" placeholder="e.g. 35">
+        <small class="muted">Cold air is thicker and offsets some of the altitude. Used for the altitude estimate in Sight Check.</small></label>
       <div class="frow">${sh.id ? '<button class="btn danger slim" data-act="pl-delete">Delete</button>' : '<button class="btn plain" data-act="close-sheet">Cancel</button>'}<span class="grow"></span><button class="btn gold" data-act="pl-save">Save</button></div>`;
   },
   sessPlace() {
@@ -1419,6 +1569,7 @@ const ACT = {
       const c = pos.coords;
       Object.assign(sheet.draft, { lat: c.latitude, lon: c.longitude });
       if (c.altitude != null) sheet.draft.alt = c.altitude * 3.28084;
+      else terrain.elevationFt(c.latitude, c.longitude).then((ft) => { if (ft != null && sheet?.draft && sheet.draft.alt == null) { sheet.draft.alt = ft; sheet.msg = 'Location saved; altitude filled in from the map data.'; renderSheet(); } });
       sheet.msg = c.altitude != null ? `Location and GPS altitude filled in (±${Math.round((c.altitudeAccuracy || 0) * 3.28084)} ft). Check it looks right.` : 'Location saved. Your phone didn’t give an altitude: tap “Look up altitude” or type it in.';
       renderSheet();
     }, (err) => { sheet.msg = err.code === 1 ? 'Location permission was turned down. Type the altitude in instead.' : 'Couldn’t get your location. Type the altitude in instead.'; renderSheet(); },
@@ -1428,6 +1579,8 @@ const ACT = {
     readPlaceForm();
     const d = sheet.draft;
     sheet.msg = 'Looking up the altitude…'; renderSheet();
+    const ft = await terrain.elevationFt(d.lat, d.lon);
+    if (ft != null) { d.alt = ft; sheet.msg = 'Ground elevation filled in from the map data.'; renderSheet(); return; }
     try {
       const r = await fetch(`https://api.open-meteo.com/v1/elevation?latitude=${d.lat.toFixed(4)}&longitude=${d.lon.toFixed(4)}`);
       const m = (await r.json()).elevation?.[0];
@@ -1460,6 +1613,17 @@ const ACT = {
     sheet = null; renderSheet(); render();
   },
   'sess-place': () => { sheet = { name: 'sessPlace' }; renderSheet(); },
+  async 'pl-area'() {
+    readPlaceForm();
+    const d = sheet.draft;
+    const res = await terrain.saveArea(d.lat, d.lon, 2, (n, total) => { sheet.msg = `Saving map data… ${n} of ${total}`; renderSheetMsg(); });
+    if (res.ok === res.total) { d.areaSaved = res.milesAcross; sheet.msg = `Saved. Places within about ${Math.max(1, Math.round(res.milesAcross / 2 - 3))} mi of here now get a full map with no signal.`; }
+    else sheet.msg = `Saved ${res.ok} of ${res.total} pieces. Try again with a better connection.`;
+    renderSheet();
+  },
+  'angle-sheet': () => { sheet = { name: 'angle' }; renderSheet(); },
+  'point-type'(el) { setSight({ point: el.dataset.value }); render(); },
+  'sight-ref'(el) { setSight({ ref: el.dataset.id || null }); render(); },
   async 'sp-pick'(el) {
     const s = sessionById(V.id);
     s.place = placeCopy(el.dataset.id);
@@ -1705,6 +1869,22 @@ const ACT = {
 };
 
 const CHANGE = {
+  async 'pl-coords'(el) {
+    readPlaceForm();
+    const v = el.value.trim();
+    if (!v) { Object.assign(sheet.draft, { lat: null, lon: null }); sheet.msg = ''; renderSheet(); return; }
+    const c = parseCoords(v);
+    if (!c) { sheet.msg = 'Couldn’t read those coordinates. Use decimal degrees, like 39.7392, -104.9903.'; renderSheet(); return; }
+    Object.assign(sheet.draft, c, { areaSaved: null });
+    sheet.msg = 'Coordinates set.';
+    renderSheet();
+    if (sheet.draft.alt == null) {
+      const ft = await terrain.elevationFt(c.lat, c.lon);
+      if (ft != null && sheet?.draft) { sheet.draft.alt = ft; sheet.msg = 'Coordinates set; altitude filled in from the map data.'; renderSheet(); }
+    }
+  },
+  'sight-fps'(el) { const v = +el.value; setSight({ fps: v >= 150 && v <= 450 ? v : null }); },
+  'sight-grains'(el) { const v = +el.value; setSight({ grains: v >= 200 && v <= 1000 ? v : null }); },
   'sight-pins'(el) {
     const pins = [...new Set(el.value.split(/[^\d.]+/).map(Number).filter((v) => v >= 5 && v <= 150))].sort((a, b) => a - b);
     if (!pins.length) { toast('Type pin distances like 20, 30, 40.'); render(); return; }
@@ -1763,6 +1943,8 @@ const CHANGE = {
 };
 
 const INPUT = {
+  'ang-d'(el) { V.angle.d = +el.value; document.getElementById('ang-d').textContent = `${el.value} yd`; document.getElementById('ang-out').innerHTML = angleAdvice(V.angle); },
+  'ang-deg'(el) { V.angle.deg = +el.value; document.getElementById('ang-deg').textContent = angleWord(+el.value); document.getElementById('ang-out').innerHTML = angleAdvice(V.angle); },
   // While dragging: settle on the 5s, and show the value without redrawing.
   'dist-slide'(el) {
     const v = +el.value, five = Math.round(v / 5) * 5;
@@ -1783,11 +1965,18 @@ const INPUT = {
   }, 500),
 };
 
+function renderSheetMsg() {
+  const el = sheetEl.querySelector('.sheet .muted.small');
+  if (el && sheet?.msg) el.textContent = sheet.msg;
+}
+
 // Keep what's typed in the place sheet before it redraws.
 function readPlaceForm() {
   const n = document.getElementById('pl-name'), a = document.getElementById('pl-alt');
   if (n) sheet.draft.name = n.value;
   if (a) sheet.draft.alt = a.value === '' ? null : (altUnit() === 'm' ? +a.value / 0.3048 : +a.value);
+  const t = document.getElementById('pl-temp');
+  if (t) sheet.draft.temp = t.value === '' ? null : +t.value;
 }
 
 function debounce(fn, ms) {
