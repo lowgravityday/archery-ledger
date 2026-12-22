@@ -508,5 +508,20 @@ body[data-theme=glass] .pin-bar { background: linear-gradient(180deg, transparen
 }
 .banner-act .glyph { font-size: 22px; line-height: 1.1; }
 .banner-act small { font-family: var(--body); font-size: 10.5px; letter-spacing: 0.04em; color: var(--parch-2); white-space: nowrap; }
-body[data-theme=glass] .banner-act { color: var(--gold); top: calc(var(--safe-top) + 2px); }
+body[data-theme=glass] .banner-act { color: var(--gold); }
 body[data-theme=glass] .banner-act small { color: var(--ink-soft); }
+
+/* Header side buttons: both fill the header's height below the status bar
+   and center their content, so they sit level with each other and the title. */
+.banner-back, .banner-act {
+  top: var(--safe-top);
+  bottom: 0;
+  height: auto;
+  margin: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+}
+.banner-back { left: 6px; width: 52px; line-height: 1; padding-bottom: 4px; }
+.banner-act { right: 6px; width: 60px; flex-direction: column; gap: 2px; }

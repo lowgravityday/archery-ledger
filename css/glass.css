@@ -63,7 +63,7 @@ body[data-theme=glass] .banner h1 {
   text-shadow: none;
 }
 body[data-theme=glass] .banner-sub { font-style: normal; font-size: 13px; color: var(--ink-soft); opacity: 1; margin-top: 1px; }
-body[data-theme=glass] .banner-back { color: var(--gold); font-size: 34px; top: calc(var(--safe-top) + 4px); }
+body[data-theme=glass] .banner-back { color: var(--gold); font-size: 34px; }
 
 /* The home screen gets a big, left-aligned title instead. */
 body[data-theme=glass] .banner.big {
