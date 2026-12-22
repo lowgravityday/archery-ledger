@@ -1,7 +1,7 @@
 {
   "name": "Archery Ledger",
   "short_name": "Archery Ledger",
-  "description": "An archery pattern book: photograph your ends, see where your arrows go.",
+  "description": "An archery pattern book: photograph your groups, see where your arrows go.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

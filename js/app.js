@@ -12,7 +12,7 @@ import * as db from './store.js';
 import * as terrain from './terrain.js';
 import { pinShift, levelDistance } from './ballistics.js';
 
-const APP_VERSION = '1.16';
+const APP_VERSION = '1.17';
 const appEl = document.getElementById('app');
 const sheetEl = document.getElementById('sheet');
 
@@ -75,25 +75,25 @@ const COPY = {
   glass: {
     title: 'Archery Ledger', sub: 'Your shot patterns',
     openEyebrow: 'Session in progress', idleEyebrow: 'Ready when you are', idleTitle: 'Let’s shoot',
-    idleText: 'Start a session, then photograph each end.',
+    idleText: 'Start a session, then photograph each group.',
     patternsGlyph: '◎', pinGlyph: '⌖', ornament: '', chronicle: 'History',
   },
   sherwood: {
-    title: 'Archery Ledger', sub: 'Track your groups, end by end',
+    title: 'Archery Ledger', sub: 'Track every group you shoot',
     openEyebrow: 'Session in progress', idleEyebrow: 'Ready to shoot', idleTitle: 'Start a session',
-    idleText: 'Shoot an end, then photograph your group.',
+    idleText: 'Shoot a group, then photograph it.',
     patternsGlyph: '⚜', pinGlyph: '⚑', ornament: '❦', chronicle: 'History',
   },
   nightops: {
     title: 'Archery // Ledger', sub: 'Shot pattern analysis',
     openEyebrow: 'Session active', idleEyebrow: 'System ready', idleTitle: 'Range is hot',
-    idleText: 'Start a session, then capture each end.',
+    idleText: 'Start a session, then capture each group.',
     patternsGlyph: '◎', pinGlyph: '⌖', ornament: '', chronicle: 'Log',
   },
   treestand: {
     title: 'Archery Ledger', sub: 'Field log · bowhunter edition',
     openEyebrow: 'In the stand', idleEyebrow: 'Season’s open', idleTitle: 'Draw, anchor, release',
-    idleText: 'Start a session, then shoot and photograph each end.',
+    idleText: 'Start a session, then shoot and photograph each group.',
     patternsGlyph: '◉', pinGlyph: '✛', ornament: '', chronicle: 'Field log',
   },
 };
@@ -348,7 +348,7 @@ SCREENS.home = {
         ${open ? `
           <p class="eyebrow">${C.openEyebrow}</p>
           <h2>${fmtDay(open.startedAt)}</h2>
-          <p class="muted">${esc(open.target.name)} · ${plural(open.ends.length, 'end')} · ${plural(sessionArrows(open).length, 'arrow')}</p>
+          <p class="muted">${esc(open.target.name)} · ${plural(open.ends.length, 'group')} · ${plural(sessionArrows(open).length, 'arrow')}</p>
           <button class="btn gold big" data-act="go" data-to="session" data-id="${open.id}">Return to the session</button>
           <button class="btn plain" data-act="go" data-to="newSession">Start a new session</button>`
         : `
@@ -411,8 +411,8 @@ function sessionRow(s) {
     <div class="entry-body">
       <b>${fmtDay(s.startedAt)}</b>
       <small>${esc(s.target.name)}${distLabel(s) ? ` · ${distLabel(s)}` : ''}${s.place ? ` · ${esc(s.place.name)}` : ''}</small>
-      <small>${plural(s.ends.length, 'end')} · ${plural(arrows.length, 'arrow')}${sum.flyers ? ` · ${plural(sum.flyers, 'flyer')}` : ''}</small>
-      ${sum.avgMiss != null ? `<small class="stat">Avg miss <b>${fmtLen(sum.avgMiss, units())}</b> · group sits ${fmtBias(sum.bias, units())}</small>` : ''}
+      <small>${plural(s.ends.length, 'group')} · ${plural(arrows.length, 'arrow')}${sum.flyers ? ` · ${plural(sum.flyers, 'flyer')}` : ''}</small>
+      ${sum.avgMiss != null ? `<small class="stat">Avg miss <b>${fmtLen(sum.avgMiss, units())}</b> · center ${fmtBias(sum.bias, units())}</small>` : ''}
     </div>
     <span class="chev">›</span>
   </button>`;
@@ -444,7 +444,7 @@ SCREENS.newSession = {
       </section>
       ${rule('Note')}
       <section class="parchment form">
-        <p class="muted small">You set the distance for each end as you mark it.</p>
+        <p class="muted small">You set the distance for each group as you mark it.</p>
         <label class="field"><span>Note <i>(optional)</i></span><input type="text" data-input="ns-note" value="${esc(ns.note)}" placeholder="Bow, weather, how you feel…"></label>
       </section>
       <button class="btn gold big" data-act="start-session">Start session</button>
@@ -557,17 +557,17 @@ SCREENS.session = {
       <section class="parchment hero">
         <p class="muted">${esc(s.target.name)}${distLabel(s) ? ` · ${distLabel(s)}` : ''}</p>
         <button class="place-line" data-act="sess-place">${mapCanvas(s.place, 'thumb', 40)}<span>${s.place ? `⛰ ${esc(placeLabel(s.place))}` : '⛰ Add where you shot'}</span></button>
-        <label class="btn gold big">Photograph an end<input type="file" accept="image/*" capture="environment" data-change="photo" hidden></label>
+        <label class="btn gold big">Photograph a group<input type="file" accept="image/*" capture="environment" data-change="photo" hidden></label>
         <div class="duo">
           <label class="btn moss">Choose a photo<input type="file" accept="image/*" data-change="photo" hidden></label>
           <button class="btn moss" data-act="mark-blank">Mark by hand</button>
         </div>
       </section>
-      ${rule('Ends')}
+      ${rule('Groups')}
       ${rows.length ? `<p class="empty list-order">Newest first</p>` : ''}
-      ${rows.length ? rows.map((r) => r.p ? pinRow(r.p) : endRow(s, f, r.e, r.i)).join('') : `<p class="empty">No ends yet. Shoot an end and photograph it.</p>`}
+      ${rows.length ? rows.map((r) => r.p ? pinRow(r.p) : endRow(s, f, r.e, r.i)).join('') : `<p class="empty">No groups yet. Shoot a group and photograph it.</p>`}
       ${arrows.length ? `
-      ${rule('Group')}
+      ${rule('All Arrows')}
       <section class="parchment">
         <div class="center">${chips('sess-mode', [['abs', 'Actual size'], ['rel', 'Relative to spot']], V.mode)}</div>
         <div class="plots">
@@ -606,16 +606,16 @@ function endRow(s, f, e, i) {
   return `<button class="end-row parchment${V.glow === e.id ? ' just-added' : ''}" data-act="edit-end" data-id="${e.id}">
     ${e.thumb ? `<img src="${e.thumb}" alt="">` : '<span class="noimg"></span>'}
     <div class="entry-body">
-      <b>End ${i + 1}</b> <small>${fmtTime(e.at)}${endDist(s, e) ? ` · ${endDist(s, e).d} ${endDist(s, e).u}` : ''}</small>
+      <b>Group ${i + 1}</b> <small>${fmtTime(e.at)}${endDist(s, e) ? ` · ${endDist(s, e).d} ${endDist(s, e).u}` : ''}</small>
       <small>${plural(e.arrows.length, 'arrow')}${sum.flyers ? ` · <span class="flyer-tag">${plural(sum.flyers, 'flyer')}</span>` : ''}</small>
-      ${sum.avgMiss != null ? `<small class="stat">Avg miss <b>${fmtLen(sum.avgMiss, units())}</b> · group ${fmtLen(sum.spread, units())} · sits ${fmtBias(sum.bias, units())}</small>` : ''}
+      ${sum.avgMiss != null ? `<small class="stat">Avg miss <b>${fmtLen(sum.avgMiss, units())}</b> · spread ${fmtLen(sum.spread, units())} · center ${fmtBias(sum.bias, units())}</small>` : ''}
     </div><span class="chev">›</span>
   </button>`;
 }
 
 function legend() {
   return `<div class="legend"><span><i class="swatch" style="background:${arrowColor()}"></i>Arrow</span>
-    <span><i class="swatch flyer"></i>Flyer</span><span><i class="xmark">+</i>Center of the group</span></div>`;
+    <span><i class="swatch flyer"></i>Flyer</span><span><i class="xmark">+</i>Center of the arrows</span></div>`;
 }
 
 function statsBlock(sum) {
@@ -624,8 +624,8 @@ function statsBlock(sum) {
   return `<dl class="stats">
     <div><dt>Arrows</dt><dd>${sum.total}${sum.flyers ? ` <small>(${plural(sum.flyers, 'flyer')} left out)</small>` : ''}</dd></div>
     <div><dt>Average miss</dt><dd>${fmtLen(sum.avgMiss, u)}</dd></div>
-    <div><dt>Group sits</dt><dd>${fmtBias(sum.bias, u)}${sum.bias.d >= 0.15 ? ` <small>${clock(sum.bias.dx, sum.bias.dy)}</small>` : ''}</dd></div>
-    <div><dt>Group size</dt><dd>${fmtLen(sum.spread, u)} <small>avg from its center</small></dd></div>
+    <div><dt>Center sits</dt><dd>${fmtBias(sum.bias, u)}${sum.bias.d >= 0.15 ? ` <small>${clock(sum.bias.dx, sum.bias.dy)}</small>` : ''}</dd></div>
+    <div><dt>Spread</dt><dd>${fmtLen(sum.spread, u)} <small>avg from the center</small></dd></div>
   </dl>`;
 }
 
@@ -745,7 +745,7 @@ SCREENS.mark = {
     const s = sessionById(W.sessionId);
     const n = W.endId ? s.ends.findIndex((e) => e.id === W.endId) + 1 : s.ends.length + 1;
     return `<div class="fbar"><button class="icon back" data-act="cancel-end" aria-label="Back to the session">‹</button>
-      <div class="ftitle"><h2>End ${n}</h2><span class="autosave" id="autosave" role="status"></span></div><span class="count" id="mark-count"></span></div>
+      <div class="ftitle"><h2>Group ${n}</h2><span class="autosave" id="autosave" role="status"></span></div><span class="count" id="mark-count"></span></div>
       <div class="stage-host" id="stage"></div>
       <div class="fpanel" id="mark-panel"></div>`;
   },
@@ -848,7 +848,7 @@ function refreshMark() {
       <p class="hint">${pending ? `<b>${plural(pending, 'suggestion')}</b> (dashed). Drag any that are off onto the hole; tap one to remove it or call it a flyer.`
         : W.arrows.length ? 'Tap an arrow to call it a flyer or remove it. Drag to move it.'
         : 'Tap where each arrow went in. Pinch to zoom; drag a mark to fine-tune it.'}</p>
-      ${sum.avgMiss != null ? `<p class="live">Avg miss <b>${fmtLen(sum.avgMiss, units())}</b> · group ${fmtLen(sum.spread, units())} · sits ${fmtBias(sum.bias, units())}</p>` : ''}
+      ${sum.avgMiss != null ? `<p class="live">Avg miss <b>${fmtLen(sum.avgMiss, units())}</b> · spread ${fmtLen(sum.spread, units())} · center ${fmtBias(sum.bias, units())}</p>` : ''}
       ${W.hasPhoto ? `<div class="frow tools">
         <button class="btn plain small" data-act="undo" ${W.undo?.length ? '' : 'disabled'}>↶ Undo</button>
         <button class="btn moss small" data-act="suggest">✦ Suggest</button>
@@ -901,7 +901,7 @@ function persistEnd() {
   const w = W;
   saveChain = saveChain
     .then(() => writeEnd(w))
-    .catch((e) => { console.error(e); toast('Couldn’t save this end. Try again.'); return null; });
+    .catch((e) => { console.error(e); toast('Couldn’t save this group. Try again.'); return null; });
   return saveChain;
 }
 document.addEventListener('visibilitychange', () => {
@@ -970,16 +970,16 @@ SCREENS.patterns = {
       ${data.rows.length > 1 ? `
       ${rule('Session by Session')}
       <section class="parchment">
-        <h4>Miss and group size</h4>
-        <div class="legend"><span><i class="line" style="background:${th().series.miss}"></i>Average miss</span><span><i class="line dash" style="color:${th().series.spread}"></i>Group size</span><span><i class="flagkey">⚑</i>Set pins</span></div>
+        <h4>Miss and spread</h4>
+        <div class="legend"><span><i class="line" style="background:${th().series.miss}"></i>Average miss</span><span><i class="line dash" style="color:${th().series.spread}"></i>Spread</span><span><i class="flagkey">⚑</i>Set pins</span></div>
         <figure class="trend"><canvas id="trend-miss"></canvas><div class="tip" hidden></div></figure>
-        <p class="muted small">Lower is better for both. When the group is small but the miss stays large, the arrows are landing together in the wrong place: time to move the sight.</p>
-        <h4>Where the group sits</h4>
+        <p class="muted small">Lower is better for both. When the spread is small but the miss stays large, the arrows are landing together in the wrong place: time to move the sight.</p>
+        <h4>Where your arrows center</h4>
         <div class="legend"><span><i class="line" style="background:${th().series.lr}"></i>Right (+) / left (−)</span><span><i class="line dash" style="color:${th().series.hl}"></i>High (+) / low (−)</span></div>
         <figure class="trend"><canvas id="trend-drift"></canvas><div class="tip" hidden></div></figure>
         <p class="muted small">Zero means centered on the aim point. Watch these jump after a pin change.</p>
       </section>` : ''}
-      ` : `<p class="empty">${D.sessions.some((x) => x.ends.length) ? 'No arrows match these filters.' : 'No arrows here yet. Shoot an end to see your patterns.'}</p>`}
+      ` : `<p class="empty">${D.sessions.some((x) => x.ends.length) ? 'No arrows match these filters.' : 'No arrows here yet. Shoot a group to see your patterns.'}</p>`}
       ${rule('Pin Adjustments')}
       <div class="chronicle">${D.pins.length ? [...D.pins].reverse().map(pinRow).join('') : '<p class="empty">None marked yet.</p>'}</div>
       <button class="btn moss" data-act="pin-sheet">⚑ Set pins</button>
@@ -1002,7 +1002,7 @@ SCREENS.patterns = {
       const pins = D.pins.filter((p) => data.rows.length && p.at >= data.rows[0].t - 30 * 864e5).map((p) => p.at);
       trendChart('trend-miss', data.rows, [
         { key: 'avgMiss', name: 'Average miss', color: th().series.miss },
-        { key: 'spread', name: 'Group size', color: th().series.spread, dash: [5, 4] },
+        { key: 'spread', name: 'Spread', color: th().series.spread, dash: [5, 4] },
       ], pins, w);
       trendChart('trend-drift', data.rows, [
         { key: 'bx', name: 'Right / left', color: th().series.lr },
@@ -1154,7 +1154,7 @@ function progressSection(F) {
     early: ['Too early to tell', `Once you have ${6 - Math.min(rows.length, 6) ? `${plural(6 - Math.min(rows.length, 6), 'more session')} (3+ arrows each)` : 'a few more arrows'}, this compares your recent sessions with the ones before them.`],
     better: ['Real improvement', `Your groups are ${pct(cmp.change)} tighter over your last ${cmp.k} sessions than the ${cmp.k} before. That’s very unlikely to be chance.`],
     worse: ['Groups are opening up', `Your groups are ${pct(cmp.change)} wider over your last ${cmp.k} sessions than the ${cmp.k} before, more than normal day-to-day ups and downs. Worth checking form, gear or fatigue.`],
-    steady: ['No clear change yet', cmp.change == null ? '' : `${pct(cmp.change)} ${cmp.change < 0 ? 'tighter' : 'wider'} over your last ${cmp.k} sessions than the ${cmp.k} before, but that’s still within normal day-to-day ups and downs. More ends will settle it.`],
+    steady: ['No clear change yet', cmp.change == null ? '' : `${pct(cmp.change)} ${cmp.change < 0 ? 'tighter' : 'wider'} over your last ${cmp.k} sessions than the ${cmp.k} before, but that’s still within normal day-to-day ups and downs. More groups will settle it.`],
   };
   const [vTitle, vText] = verdicts[cmp.verdict];
   const best = rows.filter((r) => r.n >= 6).reduce((a, r) => (!a || r.prec < a.prec ? r : a), null);
@@ -1169,21 +1169,21 @@ function progressSection(F) {
     <section class="parchment progress">
       <div class="prog-tiles">
         <div class="prog-tile"><span class="pt-label">Precision</span><b>${fmtLen(precNow, u)}</b>${delta}
-          <small>Group size at ${PROG_REF} ${du}, ${cmp.k >= 3 ? `last ${plural(cmp.k, 'session')}` : 'recent average'}</small></div>
+          <small>Spread at ${PROG_REF} ${du}, ${cmp.k >= 3 ? `last ${plural(cmp.k, 'session')}` : 'recent average'}</small></div>
         <div class="prog-tile"><span class="pt-label">Accuracy</span><b>${fmtLen(bias.d, u)}</b><span class="delta">${esc(aimDir(bias))}</span>
-          <small>Group center from the bullseye at ${PROG_REF} ${du}, ${lastPin && since.length ? `since pins set ${fmtShort(lastPin.at)}` : 'all sessions'}</small></div>
+          <small>Center of your arrows from the bullseye at ${PROG_REF} ${du}, ${lastPin && since.length ? `since pins set ${fmtShort(lastPin.at)}` : 'all sessions'}</small></div>
       </div>
       <div class="verdict v-${cmp.verdict}"><b>${vTitle}</b>${vText ? `<span>${vText}</span>` : ''}</div>
-      <h4>Group size over time</h4>
+      <h4>Spread over time</h4>
       <div class="legend"><span><i class="line" style="background:${th().series.spread}"></i>5-session average</span><span><i class="swatch" style="background:${th().series.miss}"></i>Each session</span><span><i class="flagkey">⚑</i>Set pins</span></div>
       <figure class="trend"><canvas id="trend-prog"></canvas><div class="tip" hidden></div></figure>
       <dl class="stats">
         <div><dt>Best session</dt><dd>${best ? `${fmtLen(best.prec, u)} <small>${fmtShort(best.t)}</small>` : '–'}</dd></div>
         <div><dt>In the spot</dt><dd>${inNow != null ? `${Math.round(inNow * 100)}%` : '–'}${inBefore != null ? ` <small>was ${Math.round(inBefore * 100)}%</small>` : ''}</dd></div>
         <div><dt>Flyers</dt><dd>${flyT ? `${Math.round((flyN / flyT) * 100)}%` : '–'} <small>of arrows</small></dd></div>
-        <div><dt>Late ends</dt><dd>${fade == null ? '–' : Math.abs(fade) < 0.05 ? 'holding steady' : `${pct(fade)} ${fade > 0 ? 'wider' : 'tighter'}`} <small>vs early ends</small></dd></div>
+        <div><dt>Later groups</dt><dd>${fade == null ? '–' : Math.abs(fade) < 0.05 ? 'holding steady' : `${pct(fade)} ${fade > 0 ? 'wider' : 'tighter'}`} <small>vs early groups</small></dd></div>
       </dl>
-      <p class="muted small">Precision is the skill number: how tightly your arrows land together. Accuracy is mostly sight setup, so it resets when you move your pins. Every arrow is scaled to ${PROG_REF} ${du} so different distances compare fairly; flyers are left out.</p>
+      <p class="muted small">Precision is the skill number: your spread, or how tightly your arrows land together. Accuracy is mostly sight setup, so it resets when you move your pins. Every arrow is scaled to ${PROG_REF} ${du} so different distances compare fairly; flyers are left out.</p>
     </section>`;
 }
 const aimDir = (b) => fmtBias(b, units()).replace(/^[\d.]+ (in|cm) ?/, '') || 'centered';
@@ -1318,14 +1318,14 @@ function sightSection(F) {
   const adv = sightAdvice(sightArrows(F));
   if (!adv.pins.some((r) => r.n)) {
     return `${rule('Sight Check')}
-      <section class="parchment sight"><p class="muted small">Shoot ends at your pin distances (${sg.pins.join(', ')} yd)${lastPin ? ` since you set pins on ${fmtShort(lastPin.at)}` : ''} and this shows which way to move each pin.</p>${altitudeCompare(F)}</section>`;
+      <section class="parchment sight"><p class="muted small">Shoot groups at your pin distances (${sg.pins.join(', ')} yd)${lastPin ? ` since you set pins on ${fmtShort(lastPin.at)}` : ''} and this shows which way to move each pin.</p>${altitudeCompare(F)}</section>`;
   }
   const rows = adv.pins.map((r) => {
     const where = r.n ? `${fmtLen(Math.abs(r.dy), u)} ${vWord(r.dy)}` : '–';
     const move = r.status === 'move' ? `<b class="mv">${fmtMove(r.move)}</b>`
       : r.status === 'on' ? '<span class="on">On. Leave it.</span>'
       : r.status === 'few' ? `<span class="muted">${6 - r.n} more arrows</span>`
-      : '<span class="muted">No ends yet</span>';
+      : '<span class="muted">No groups yet</span>';
     return `<tr><td><b>${r.d} yd</b></td><td>${where}<br><small class="muted">${plural(r.n, 'arrow')}</small></td><td>${move}</td></tr>`;
   }).join('');
   const w = adv.windage;
@@ -1337,9 +1337,9 @@ function sightSection(F) {
   const multi = !placeName && placesUsed().length > 1;
   return `${rule('Sight Check')}
     <section class="parchment sight">
-      <p class="muted small">${placeName ? `For <b>${esc(placeName)}</b>. ` : ''}${lastPin ? `Ends since you set pins on ${fmtShort(lastPin.at)}.` : 'All ends (no pin changes marked yet).'} Follow the arrow: move each pin up or down toward where its arrows land, and the whole sight left or right when the group drifts to one side. Move a little, then shoot again.</p>
+      <p class="muted small">${placeName ? `For <b>${esc(placeName)}</b>. ` : ''}${lastPin ? `Groups since you set pins on ${fmtShort(lastPin.at)}.` : 'All groups (no pin changes marked yet).'} Follow the arrow: move each pin up or down toward where its arrows land, and the whole sight left or right when the group drifts to one side. Move a little, then shoot again.</p>
       ${multi ? `<p class="sight-hint">You shoot at more than one place. Pick a place above to sight in for it; altitude can change where arrows hit.</p>` : ''}
-      <div class="table-wrap"><table class="sight-table"><thead><tr><th>Pin</th><th>Group sits</th><th>Move</th></tr></thead><tbody>${rows}${wRow}</tbody></table></div>
+      <div class="table-wrap"><table class="sight-table"><thead><tr><th>Pin</th><th>Arrows center</th><th>Move</th></tr></thead><tbody>${rows}${wRow}</tbody></table></div>
       ${moves.length ? `<button class="btn moss" data-act="sight-done" data-note="${esc(moves.join(', '))}">⚑ I made these moves</button>` : ''}
       <p class="muted small">Set your pin distances in Settings.</p>
       ${altitudeCompare(F)}
@@ -1368,7 +1368,7 @@ function altitudeCompare(F) {
   return `<h4>Altitude</h4>
     <p class="muted small">How much higher (+) or lower (−) each pin hits compared with <b>${esc(ref.name)}</b> (${fmtAlt(ref.alt)}${ref.temp != null ? `, ${ref.temp}°F` : ''}), where you sighted in.</p>
     <div class="table-wrap"><table class="sight-table"><thead><tr><th>Pin</th>${cols.map(({ p }) => `<th>${esc(p.name)}<br><small>${fmtAlt(p.alt)}${p.temp != null ? ` · ${p.temp}°F` : ''}</small></th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>
-    <p class="muted small">≈ is an estimate from the thinner air${typical ? ' for a typical arrow (280 fps, 450 gr). Add your arrow in Settings → Sight' : ` for your ${setup.fps} fps, ${setup.grains} gr arrow`}.${anyMeasured ? ' <b>Bold</b> numbers are measured from your own ends at both places, with the same pins.' : ' Shoot 6+ arrows per pin at both places without moving pins, and it switches to what you really measured.'} Shifts under about half an inch are smaller than a typical group.</p>`;
+    <p class="muted small">≈ is an estimate from the thinner air${typical ? ' for a typical arrow (280 fps, 450 gr). Add your arrow in Settings → Sight' : ` for your ${setup.fps} fps, ${setup.grains} gr arrow`}.${anyMeasured ? ' <b>Bold</b> numbers are measured from your own groups at both places, with the same pins.' : ' Shoot 6+ arrows per pin at both places without moving pins, and it switches to what you really measured.'} Shifts under about half an inch are smaller than a typical group.</p>`;
 }
 
 // ---------- Shot angle ----------
@@ -1410,7 +1410,7 @@ function mountProgress(F, w) {
   const trows = rows.map((r, i) => ({ t: r.t, label: fmtShort(r.t), id: r.id, values: { prec: r.prec, roll: roll[i] } }));
   const pins = D.pins.filter((p) => trows.length && p.at >= trows[0].t - 30 * 864e5).map((p) => p.at);
   trendChart('trend-prog', trows, [
-    { key: 'prec', name: 'Session group size', color: th().series.miss, line: false, dotSize: 3.5 },
+    { key: 'prec', name: 'Session spread', color: th().series.miss, line: false, dotSize: 3.5 },
     { key: 'roll', name: '5-session average', color: th().series.spread, dots: false, lineWidth: 2.5 },
   ], pins, w);
 }
@@ -1737,7 +1737,7 @@ const ACT = {
   },
   async 'del-session'() {
     const s = sessionById(V.id);
-    if (!confirm(`Delete the session from ${fmtDay(s.startedAt)} and its ${plural(s.ends.length, 'end')}? This can’t be undone.`)) return;
+    if (!confirm(`Delete the session from ${fmtDay(s.startedAt)} and its ${plural(s.ends.length, 'group')}? This can’t be undone.`)) return;
     for (const e of s.ends) if (e.photoId) await db.del('photos', e.photoId);
     await db.del('sessions', s.id);
     D.sessions = D.sessions.filter((x) => x.id !== s.id);
@@ -1810,7 +1810,7 @@ const ACT = {
     go('mark');
   },
   realign() {
-    if (!W.src) { toast('This end was saved without its original photo, so it can’t be re-aligned.'); return; }
+    if (!W.src) { toast('This group was saved without its original photo, so it can’t be re-aligned.'); return; }
     if (!W.align) W.align = { by: D.settings.alignBy, pts: initialAlign(W.face, W.src, D.settings.alignBy, sessionById(W.sessionId)) };
     W.flatH ||= alignH();
     go('align');
@@ -1847,7 +1847,7 @@ const ACT = {
   },
   'save-end': () => saveEnd(),
   async 'del-end'() {
-    if (!confirm('Delete this end? This can’t be undone.')) return;
+    if (!confirm('Delete this group? This can’t be undone.')) return;
     clearTimeout(autosaveTimer);
     W.deleted = true;
     await saveChain;
@@ -2037,7 +2037,7 @@ async function saveEnd() {
   const n = s.ends.findIndex((e) => e.id === w.endId) + 1;
   W = null;
   go('session', { id: s.id, glow: w.endId });
-  if (n) toast(`End ${n} saved.`);
+  if (n) toast(`Group ${n} saved.`);
   // Glow once: later redraws of this screen shouldn't replay it.
   setTimeout(() => { if (V.name === 'session' && V.glow === w.endId) delete V.glow; }, 3500);
 }
