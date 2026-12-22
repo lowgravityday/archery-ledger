@@ -606,3 +606,7 @@ body .page .empty.list-order { margin: -6px 0 8px; font-size: 14px; font-style: 
 .angle-out p { margin: 6px 0 0; font-size: 16px; }
 .field span b { float: right; font-family: var(--heading); }
 .sheet input[type=range] { width: 100%; accent-color: var(--gold-lo, #8f6c27); }
+
+/* Arrow by arrow */
+.arrow-table tr.first td { background: rgba(201,162,74,.14); }
+.takeaway { margin: 10px 0; padding: 10px 12px; border-left: 4px solid var(--gold, #c9a24a); background: rgba(201,162,74,.10); border-radius: 6px; font-size: 15px; line-height: 1.4; }

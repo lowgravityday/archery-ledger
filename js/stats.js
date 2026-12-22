@@ -199,3 +199,28 @@ export function sightAdvice(byPin, { radius = 32, mmClick = null, minArrows = 6 
   }
   return { pins, windage };
 }
+
+// ---------- Arrow by arrow ----------
+// groups: one array of offsets per group, in the order the arrows were shot.
+// For arrow k (1..maxK): where the k-th arrow lands, and how big the group
+// is after k arrows. Flyers keep their place in the order but are left out
+// of the numbers.
+export function arrowOrder(groups, maxK = 6) {
+  const rows = [];
+  for (let k = 1; k <= maxK; k++) {
+    const kth = groups.filter((g) => g.length >= k && !g[k - 1].flyer).map((g) => g[k - 1]);
+    const sofar = groups.filter((g) => g.length >= k).map((g) => g.slice(0, k).filter((p) => !p.flyer)).filter((g) => g.length >= 2);
+    if (!kth.length && !sofar.length) continue;
+    const m = kth.length ? summarize(kth) : null;
+    rows.push({
+      k, n: kth.length, pts: kth,
+      avgMiss: m?.avgMiss ?? null, bias: m?.bias ?? null,
+      spread: sofar.length ? sofar.reduce((a, g) => a + summarize(g).spread, 0) / sofar.length : null,
+    });
+  }
+  // First arrow against the rest: the cold shot is the one a hunter gets.
+  const first = rows.find((r) => r.k === 1);
+  const rest = groups.flatMap((g) => g.slice(1, maxK).filter((p) => !p.flyer));
+  const cold = first && first.n >= 5 && rest.length >= 10 ? { first: first.avgMiss, rest: summarize(rest).avgMiss } : null;
+  return { rows, cold };
+}

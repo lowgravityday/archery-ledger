@@ -1,7 +1,7 @@
 import { FACE_TYPES, STYLES, CM, defaultTarget, resolve, uid } from './targets.js';
 import { homography, apply, isConvex } from './geometry.js';
 import { assignSpots } from './assign.js';
-import { offsets, summarize, fmtLen, fmtBias, fmtArrow, clock, progressRows, rolling, compareWindows, sightAdvice } from './stats.js';
+import { offsets, summarize, fmtLen, fmtBias, fmtArrow, clock, progressRows, rolling, compareWindows, sightAdvice, arrowOrder } from './stats.js';
 import { suggestArrows } from './detect.js';
 import { Stage } from './stage.js';
 import { loadImageFile, flattenTight, flatSize, toBlob, blobToCanvas, blobToDataURL, dataURLToBlob } from './photo.js';
@@ -12,7 +12,7 @@ import * as db from './store.js';
 import * as terrain from './terrain.js';
 import { pinShift, levelDistance } from './ballistics.js';
 
-const APP_VERSION = '1.17';
+const APP_VERSION = '1.18';
 const appEl = document.getElementById('app');
 const sheetEl = document.getElementById('sheet');
 
@@ -576,7 +576,7 @@ SCREENS.session = {
         </div>
         ${legend()}
         ${statsBlock(sum)}
-        ${spotTable(f, pts)}
+        ${sessionArrowTable(s, f)}
       </section>` : ''}
       ${rule('Notes')}
       <section class="parchment form">
@@ -618,6 +618,51 @@ function legend() {
     <span><i class="swatch flyer"></i>Flyer</span><span><i class="xmark">+</i>Center of the arrows</span></div>`;
 }
 
+// ---------- Arrow by arrow ----------
+function arrowTable(ao) {
+  const u = units();
+  return `<div class="table-wrap"><table class="spot-table arrow-table"><thead><tr><th>Arrow</th><th>Groups</th><th>Avg miss</th><th>Center</th><th>Spread so far</th></tr></thead><tbody>${
+    ao.rows.map((r) => `<tr${r.k === 1 ? ' class="first"' : ''}><td><b>${r.k}</b></td><td>${r.n}</td><td>${r.avgMiss == null ? '–' : fmtLen(r.avgMiss, u)}</td>
+      <td>${r.bias ? fmtBias(r.bias, u) : '–'}</td><td>${r.spread == null ? '–' : fmtLen(r.spread, u)}</td></tr>`).join('')}</tbody></table></div>`;
+}
+
+function coldLine(ao) {
+  if (!ao.cold) return '';
+  const u = units();
+  const d = ao.cold.first - ao.cold.rest;
+  const rel = Math.abs(d) / ao.cold.rest;
+  if (rel < 0.15) return `<p class="takeaway">Your first arrow lands about as well as the rest (${fmtLen(ao.cold.first, u)} vs ${fmtLen(ao.cold.rest, u)} average miss). That’s the one that counts when hunting.</p>`;
+  return d > 0
+    ? `<p class="takeaway">Your <b>first arrow</b> misses by ${fmtLen(ao.cold.first, u)} on average, against ${fmtLen(ao.cold.rest, u)} for the arrows after it. In the field the first arrow is the only one you get, so it’s worth practicing one cold shot at a time.</p>`
+    : `<p class="takeaway">Your <b>first arrow</b> is your best: ${fmtLen(ao.cold.first, u)} average miss, against ${fmtLen(ao.cold.rest, u)} for the arrows after it.</p>`;
+}
+
+function arrowSection(ordered, groupCount, mode) {
+  const ao = arrowOrder(ordered);
+  const note = `${ordered.length === groupCount ? `From ${plural(ordered.length, 'group')}.` : `From ${ordered.length} of ${plural(groupCount, 'group')}: the ones with a known shot order.`} Groups you mark by hand are numbered as you tap; for others, use <b># Shot order</b> when marking.`;
+  if (!ao.rows.length) {
+    return `${rule('Arrow by Arrow')}
+      <section class="parchment"><p class="muted small">See how your 1st through 6th arrows land and how each group grows arrow by arrow. ${note}</p></section>`;
+  }
+  return `${rule('Arrow by Arrow')}
+    <section class="parchment">
+      <div class="multiples arrows">${ao.rows.filter((r) => r.n).map((r) => `<figure><canvas data-arrow="${r.k}"></canvas><figcaption>Arrow ${r.k}</figcaption></figure>`).join('')}</div>
+      ${coldLine(ao)}
+      ${arrowTable(ao)}
+      <p class="muted small">Avg miss and center are for that arrow alone. Spread so far is the group after that many arrows; it grows a little with every arrow even when nothing changes, so look for big jumps. ${note}</p>
+    </section>`;
+}
+
+function mountArrowPlots(ordered, mw, mode) {
+  const ao = arrowOrder(ordered);
+  const all = ao.rows.flatMap((r) => r.pts);
+  for (const c of appEl.querySelectorAll('canvas[data-arrow]')) {
+    const r = ao.rows.find((x) => x.k === +c.dataset.arrow);
+    // Same scale for every arrow, so they compare at a glance.
+    drawPattern(c, r.pts, { size: mw, units: units(), mode, bias: r.bias, R: plots.extentOf(all, mode) });
+  }
+}
+
 function statsBlock(sum) {
   const u = units();
   if (!sum.n) return `<p class="muted center">All arrows are flyers.</p>`;
@@ -629,16 +674,12 @@ function statsBlock(sum) {
   </dl>`;
 }
 
-function spotTable(f, pts) {
-  const u = units();
-  const rows = f.spots.map((s) => {
-    const p = pts.filter((q) => q.spot === s.key);
-    if (!p.length) return '';
-    const m = summarize(p);
-    return `<tr><td>${s.label}</td><td>${p.length}${m.flyers ? `<small> (${m.flyers}F)</small>` : ''}</td>
-      <td>${fmtLen(m.avgMiss, u)}</td><td>${fmtBias(m.bias, u)}</td></tr>`;
-  }).join('');
-  return `<table class="spot-table"><thead><tr><th>Spot</th><th>Arrows</th><th>Avg miss</th><th>Sits</th></tr></thead><tbody>${rows}</tbody></table>`;
+function sessionArrowTable(s, f) {
+  const ordered = s.ends.filter((e) => e.ordered && e.arrows.length).map((e) => offsets(f, e.arrows));
+  const ao = arrowOrder(ordered);
+  const missing = s.ends.filter((e) => e.arrows.length > 1 && !e.ordered).length;
+  if (!ao.rows.length) return missing ? `<p class="muted small">Set the <b># Shot order</b> on a group to see arrow by arrow here.</p>` : '';
+  return `<h4>Arrow by arrow</h4>${arrowTable(ao)}${missing ? `<p class="muted small">${plural(missing, 'group')} without a shot order ${missing === 1 ? 'is' : 'are'} left out. Open ${missing === 1 ? 'it' : 'one'} and tap <b># Shot order</b> to add ${missing === 1 ? 'it' : 'them'}.</p>` : ''}`;
 }
 
 // ----- Line up the photo -----
@@ -755,6 +796,7 @@ SCREENS.mark = {
       hit: 24,
       points: () => W.arrows.map((a) => ({ id: a.id, x: a.x * W.ppi, y: a.y * W.ppi })),
       onTapEmpty: (x, y) => {
+        if (W.numbering) return;
         if (W.selected) { W.selected = null; refreshMark(); return; }
         const a = { id: uid(), x: x / W.ppi, y: y / W.ppi, spot: null, locked: false, flyer: false };
         remember();
@@ -764,6 +806,7 @@ SCREENS.mark = {
         refreshMark();
       },
       onTapPoint: (id) => {
+        if (W.numbering) return numberArrow(id);
         const a = W.arrows.find((q) => q.id === id);
         if (a) a.suggested = false;
         W.selected = W.selected === id ? null : id;
@@ -785,6 +828,24 @@ SCREENS.mark = {
     }
   },
 };
+
+// Shot order: each tap gives the next number; with all numbered, the arrows
+// are put in that order and the group counts in Arrow by Arrow.
+function numberArrow(id) {
+  if (W.numbering.includes(id)) {   // tapped again: take it and later ones back
+    W.numbering = W.numbering.slice(0, W.numbering.indexOf(id));
+  } else W.numbering.push(id);
+  if (W.numbering.length === W.arrows.length) {
+    remember();
+    W.arrows = W.numbering.map((i) => W.arrows.find((a) => a.id === i));
+    W.arrows.forEach((a) => { a.suggested = false; });
+    W.numbering = null;
+    W.ordered = true;
+    W.dirty = true;
+    toast('Shot order set.');
+  }
+  refreshMark();
+}
 
 function reassign() {
   W.arrows = assignSpots(W.face, W.arrows);
@@ -816,9 +877,12 @@ function drawMarkOverlay(ctx, s) {
       ctx.lineWidth = 1.5 / s; ctx.strokeStyle = th().pin; ctx.stroke();
     }
   }
-  W.arrows.forEach((a, i) => drawMark(ctx, a.x * p, a.y * p, s, {
-    color: arrowColor(), label: i + 1, flyer: a.flyer, suggested: a.suggested, selected: a.id === W.selected,
-  }));
+  W.arrows.forEach((a, i) => {
+    const num = W.numbering ? W.numbering.indexOf(a.id) + 1 || '' : i + 1;
+    drawMark(ctx, a.x * p, a.y * p, s, {
+      color: arrowColor(), label: num, flyer: a.flyer, suggested: W.numbering ? !num : a.suggested, selected: a.id === W.selected,
+    });
+  });
   ctx.restore();
 }
 
@@ -829,6 +893,19 @@ function refreshMark() {
   showMarkCount();
   const sel = W.arrows.find((a) => a.id === W.selected);
   const pending = W.arrows.filter((a) => a.suggested).length;
+  if (W.numbering) {
+    const left = W.arrows.length - W.numbering.length;
+    panel.innerHTML = `
+      <p class="sel-title"><b># Shot order</b> · tap the arrows in the order you shot them</p>
+      <p class="hint">${W.numbering.length ? `${plural(W.numbering.length, 'arrow')} numbered, ${left} to go.` : 'Start with the first arrow you shot.'}</p>
+      <div class="frow">
+        <button class="btn plain" data-act="order-cancel">Cancel</button>
+        ${W.numbering.length ? '<button class="btn plain" data-act="order-restart">Start over</button>' : ''}
+      </div>`;
+    showMarkCount();
+    stage?.draw();
+    return;
+  }
   if (sel) {
     const i = W.arrows.indexOf(sel);
     const off = offsets(f, [sel])[0];
@@ -848,14 +925,17 @@ function refreshMark() {
       <p class="hint">${pending ? `<b>${plural(pending, 'suggestion')}</b> (dashed). Drag any that are off onto the hole; tap one to remove it or call it a flyer.`
         : W.arrows.length ? 'Tap an arrow to call it a flyer or remove it. Drag to move it.'
         : 'Tap where each arrow went in. Pinch to zoom; drag a mark to fine-tune it.'}</p>
+      ${W.arrows.length > 1 && !W.ordered ? `<p class="hint order-hint">The numbers aren’t the order you shot yet. Tap <b># Shot order</b> to set them, so this group counts in Arrow by Arrow.</p>` : ''}
       ${sum.avgMiss != null ? `<p class="live">Avg miss <b>${fmtLen(sum.avgMiss, units())}</b> · spread ${fmtLen(sum.spread, units())} · center ${fmtBias(sum.bias, units())}</p>` : ''}
       ${W.hasPhoto ? `<div class="frow tools">
         <button class="btn plain small" data-act="undo" ${W.undo?.length ? '' : 'disabled'}>↶ Undo</button>
         <button class="btn moss small" data-act="suggest">✦ Suggest</button>
+        ${W.arrows.length > 1 ? '<button class="btn plain small" data-act="order-start"># Shot order</button>' : ''}
         <button class="btn plain small" data-act="realign">Re-align</button>
       </div>` : ''}
       <div class="frow">
         ${W.hasPhoto ? '' : `<button class="btn plain" data-act="undo" ${W.undo?.length ? '' : 'disabled'}>↶ Undo</button>`}
+        ${!W.hasPhoto && W.arrows.length > 1 ? '<button class="btn plain" data-act="order-start"># Shot order</button>' : ''}
         <span class="grow"></span>
         ${W.endId ? `<button class="btn plain danger-text" data-act="del-end">Delete</button>` : ''}
       </div>`;
@@ -923,6 +1003,7 @@ function runSuggest(auto = false) {
     .slice(0, want);
   if (found.length) remember();
   W.arrows = [...keep, ...found.map((b) => ({ id: uid(), x: b.x, y: b.y, spot: null, locked: false, flyer: false, suggested: true }))];
+  if (found.length) W.ordered = false;   // found in any order, not the order shot
   if (found.length) W.dirty = true;
   reassign();
   refreshMark();
@@ -963,10 +1044,7 @@ SCREENS.patterns = {
         <p class="muted small center">Every arrow placed against its nearest bullseye. ${F.heat === 'cloud' ? 'Crimson is where arrows pile up; light blue where they are few.' : 'Darker patches are where arrows pile up.'} The cross is the center of all of them.${F.range === 'pins' ? ` Since ${fmtDay(lastPin.at)}.` : ''}</p>
         ${statsBlock(sum)}
       </section>
-      ${rule('Spot by Spot')}
-      <section class="parchment">
-        <div class="multiples">${data.spots.map((k) => `<figure class="${['C', 'M', 'T', 'B'].includes(k) ? 'wide' : ''}"><canvas data-spot="${k}"></canvas><figcaption>${data.spotLabels[k]}</figcaption></figure>`).join('')}</div>
-      </section>
+      ${arrowSection(data.ordered, data.groupCount, F.mode)}
       ${data.rows.length > 1 ? `
       ${rule('Session by Session')}
       <section class="parchment">
@@ -993,10 +1071,7 @@ SCREENS.patterns = {
     const heatPts = F.flyers ? data.pts : data.pts.filter((p) => !p.flyer);
     drawHeat(document.getElementById('heat'), heatPts, { size: w, units: units(), mode: F.mode, bias: summarize(data.pts).bias, style: F.heat || 'dots' });
     const mw = Math.floor((w - 12) / 2);
-    for (const c of appEl.querySelectorAll('canvas[data-spot]')) {
-      const p = data.pts.filter((q) => q.spot === c.dataset.spot);
-      drawPattern(c, p, { size: mw, units: units(), mode: F.mode, bias: summarize(p).bias });
-    }
+    mountArrowPlots(data.ordered, mw, F.mode);
     mountProgress(F, w);
     if (data.rows.length > 1) {
       const pins = D.pins.filter((p) => data.rows.length && p.at >= data.rows[0].t - 30 * 864e5).map((p) => p.at);
@@ -1077,7 +1152,8 @@ function gather(F) {
   const now = Date.now();
   const lastPin = D.pins[D.pins.length - 1];
   const from = F.range === '30' ? now - 30 * 864e5 : F.range === '90' ? now - 90 * 864e5 : F.range === 'pins' && lastPin ? lastPin.at : 0;
-  const pts = [], rows = [], spotLabels = {};
+  const pts = [], rows = [], spotLabels = {}, ordered = [];
+  let groupCount = 0;
   for (const s of D.sessions) {
     if (!inPlace(s, F)) continue;
     const f = faceOf(s);
@@ -1085,6 +1161,9 @@ function gather(F) {
     for (const e of s.ends) {
       if (e.at < from) continue;
       if (F.dist && F.dist !== 'all' && !atDistance(s, e, +F.dist)) continue;
+      if (e.arrows.length) groupCount++;
+      // Arrows outside the spot filter keep their place in the order but don't count.
+      if (e.ordered && e.arrows.length) ordered.push(offsets(f, e.arrows).map((o) => (F.group !== 'all' && o.group !== F.group ? { ...o, flyer: true } : o)));
       for (const o of offsets(f, e.arrows)) {
         if (F.group !== 'all' && o.group !== F.group) continue;
         sp.push(o);
@@ -1101,7 +1180,7 @@ function gather(F) {
   }
   const order = ['TL', 'TR', 'T', 'C', 'M', 'BL', 'BR', 'B'];
   const spots = Object.keys(spotLabels).sort((a, b) => order.indexOf(a) - order.indexOf(b));
-  return { pts, rows, spots, spotLabels };
+  return { pts, rows, spots, spotLabels, ordered, groupCount };
 }
 
 // ---------- Progress ----------
@@ -1751,7 +1830,7 @@ const ACT = {
     const c = document.createElement('canvas');
     c.width = w; c.height = h;
     drawFace(c.getContext('2d'), face, ppi);
-    W = { sessionId: s.id, endId: null, face, src: null, align: null, flat: c, ppi, hasPhoto: false, arrows: [], selected: null, dirty: false,
+    W = { sessionId: s.id, endId: null, face, src: null, align: null, flat: c, ppi, hasPhoto: false, arrows: [], selected: null, dirty: false, ordered: true,
       distance: lastDistance(), distUnit: D.settings.distUnit };
     go('mark');
   },
@@ -1760,7 +1839,7 @@ const ACT = {
     const e = s.ends.find((x) => x.id === el.dataset.id);
     const face = faceOf(s);
     W = { sessionId: s.id, endId: e.id, face, src: null, align: e.align ? structuredClone(e.align) : null, flat: null, ppi: 0,
-      hasPhoto: false, arrows: structuredClone(e.arrows), selected: null, dirty: false, photoId: e.photoId,
+      hasPhoto: false, arrows: structuredClone(e.arrows), selected: null, dirty: false, photoId: e.photoId, ordered: !!e.ordered,
       distance: endDist(s, e)?.d ?? lastDistance(), distUnit: endDist(s, e)?.u ?? D.settings.distUnit };
     const photo = e.photoId ? await db.get('photos', e.photoId) : null;
     if (photo) {
@@ -1837,6 +1916,9 @@ const ACT = {
     takeDistance(row, +row.querySelector('input').value + +el.dataset.d, false);
   },
   'arrow-done'() { W.selected = null; refreshMark(); },
+  'order-start'() { W.selected = null; W.numbering = []; refreshMark(); },
+  'order-restart'() { W.numbering = []; refreshMark(); },
+  'order-cancel'() { W.numbering = null; refreshMark(); },
   undo() {
     const prev = W.undo?.pop();
     if (!prev) return;
@@ -1903,7 +1985,7 @@ const CHANGE = {
       const src = await loadImageFile(file);
       const face = faceOf(s);
       const by = D.settings.alignBy === 'spots' && face.refs.spots ? 'spots' : 'paper';
-      W = { sessionId: s.id, endId: null, face, src, flat: null, ppi: 0, hasPhoto: true, arrows: [], selected: null, dirty: true,
+      W = { sessionId: s.id, endId: null, face, src, flat: null, ppi: 0, hasPhoto: true, arrows: [], selected: null, dirty: true, ordered: true,
         distance: lastDistance(), distUnit: D.settings.distUnit };
       W.align = { by, pts: initialAlign(face, src, by, s) };
       go('align');
@@ -2015,7 +2097,7 @@ async function writeEnd(w) {
   const now = s.ends.find((e) => e.id === w.endId);   // may have appeared while the photo encoded
   const align = w.align && w.src ? { by: w.align.by, pts: w.align.pts, w: w.src.width, h: w.src.height } : now?.align || null;
   const end = { id: w.endId || uid(), at: now?.at || Date.now(), photoId: w.photoId || null, align, arrows, thumb,
-    distance: w.distance ?? null, distUnit: w.distUnit || D.settings.distUnit };
+    distance: w.distance ?? null, distUnit: w.distUnit || D.settings.distUnit, ordered: !!w.ordered };
   if (w.deleted) { w.saving = false; return null; }
   if (now) s.ends[s.ends.indexOf(now)] = end; else s.ends.push(end);
   w.endId = end.id;
