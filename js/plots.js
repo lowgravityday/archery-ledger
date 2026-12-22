@@ -438,7 +438,7 @@ export function drawTrend(canvas, rows, series, pins, { width = 340, height = 19
   const hits = [];
   for (const s of series) {
     ctx.strokeStyle = s.color;
-    ctx.lineWidth = 2;
+    ctx.lineWidth = s.lineWidth || 2;
     ctx.setLineDash(s.dash || []);
     ctx.beginPath();
     let started = false;
@@ -448,20 +448,21 @@ export function drawTrend(canvas, rows, series, pins, { width = 340, height = 19
       const x = X(i), y = Y(conv(v));
       if (!started) { ctx.moveTo(x, y); started = true; } else ctx.lineTo(x, y);
     });
-    ctx.stroke();
+    if (s.line !== false) ctx.stroke();
     ctx.setLineDash([]);
     rows.forEach((r, i) => {
       const v = r.values[s.key];
       if (v == null) return;
       const x = X(i), y = Y(conv(v));
+      hits.push({ x, y, row: i, key: s.key });
+      if (s.dots === false) return;
       ctx.beginPath();
-      ctx.arc(x, y, 4, 0, Math.PI * 2);
+      ctx.arc(x, y, s.dotSize || 4, 0, Math.PI * 2);
       ctx.fillStyle = s.color;
       ctx.fill();
       ctx.lineWidth = 2;
       ctx.strokeStyle = T.bg;
       ctx.stroke();
-      hits.push({ x, y, row: i, key: s.key });
     });
   }
   return { hits, X, pad, W, H };

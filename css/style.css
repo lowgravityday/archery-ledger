@@ -545,3 +545,19 @@ body[data-theme=glass] .banner-act small { color: var(--ink-soft); }
 body[data-theme=glass] .ftitle h2 { text-indent: 0; }
 body[data-theme=nightops] .ftitle h2 { text-indent: 0.28em; }
 body[data-theme=treestand] .ftitle h2 { text-indent: 0.08em; }
+
+/* Progress card on Patterns */
+.prog-tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.prog-tile { display: flex; flex-direction: column; gap: 2px; padding: 12px; border: 1px solid var(--line, rgba(127,127,127,.3)); border-radius: 10px; }
+.prog-tile .pt-label { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--ink-soft); }
+.prog-tile b { font-size: 28px; line-height: 1.1; }
+.prog-tile small { color: var(--ink-soft); font-size: 12px; line-height: 1.35; }
+.delta { font-size: 13px; font-weight: 700; color: var(--ink-soft); }
+.delta.up { color: #2f8f46; }
+.delta.down { color: #c0392b; }
+.verdict { margin: 12px 0 4px; padding: 10px 12px; border-radius: 10px; border-left: 5px solid var(--ink-soft); background: rgba(127,127,127,.08); display: flex; flex-direction: column; gap: 2px; }
+.verdict span { font-size: 14px; line-height: 1.4; }
+.verdict.v-better { border-left-color: #2f8f46; background: rgba(47,143,70,.10); }
+.verdict.v-worse { border-left-color: #c0392b; background: rgba(192,57,43,.10); }
+.verdict.v-steady { border-left-color: #c99a06; background: rgba(201,154,6,.10); }
+.progress h4 { margin-top: 16px; }

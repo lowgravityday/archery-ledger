@@ -59,3 +59,96 @@ export function fmtArrow(off, units) {
   if (off.d < 0.1) return 'dead center';
   return `${fmtLen(off.d, units)} at ${clock(off.dx, off.dy)}`;
 }
+
+// ---------- Progress over time ----------
+// Every arrow is scaled to one reference distance (the same angle of error
+// at 20 yd as at 40 yd counts the same), so ends shot at different
+// distances can be compared. Precision = group size (average distance of
+// arrows from their own group center). Accuracy = how far that center
+// sits from the bullseye.
+
+// Sessions in, one row per session out. Each session: { t, id, pts } where
+// pts are offsets with nx/ny (scaled to the reference distance), late
+// (true for arrows in the second half of the session's ends) and inSpot.
+export function progressRows(sessions, minArrows = 3) {
+  const rows = [];
+  for (const s of sessions) {
+    const kept = s.pts.filter((p) => !p.flyer);
+    if (kept.length < minArrows) continue;
+    const mx = kept.reduce((a, p) => a + p.nx, 0) / kept.length;
+    const my = kept.reduce((a, p) => a + p.ny, 0) / kept.length;
+    const radii = kept.map((p) => Math.hypot(p.nx - mx, p.ny - my));
+    const early = kept.filter((p) => !p.late), late = kept.filter((p) => p.late);
+    const spreadOf = (ps) => {
+      if (ps.length < 2) return null;
+      const cx = ps.reduce((a, p) => a + p.nx, 0) / ps.length, cy = ps.reduce((a, p) => a + p.ny, 0) / ps.length;
+      return ps.reduce((a, p) => a + Math.hypot(p.nx - cx, p.ny - cy), 0) / ps.length;
+    };
+    rows.push({
+      t: s.t, id: s.id, n: kept.length, total: s.pts.length,
+      prec: radii.reduce((a, r) => a + r, 0) / radii.length,
+      acc: Math.hypot(mx, my), bx: mx, by: my, radii,
+      inSpot: kept.filter((p) => p.inSpot).length / kept.length,
+      flyers: s.pts.length - kept.length,
+      earlySpread: spreadOf(early), lateSpread: spreadOf(late),
+    });
+  }
+  return rows.sort((a, b) => a.t - b.t);
+}
+
+// Average of the last k values at each point (fewer at the start).
+export function rolling(vals, k = 5) {
+  return vals.map((_, i) => {
+    const w = vals.slice(Math.max(0, i - k + 1), i + 1).filter((v) => v != null);
+    return w.length ? w.reduce((a, v) => a + v, 0) / w.length : null;
+  });
+}
+
+// Two-sided Mann–Whitney U test (normal approximation, tie-corrected).
+// Is one set of values generally smaller or larger than the other?
+export function mannWhitney(a, b) {
+  const all = [...a.map((v) => [v, 0]), ...b.map((v) => [v, 1])].sort((x, y) => x[0] - y[0]);
+  const ranks = new Array(all.length);
+  let tie = 0;
+  for (let i = 0; i < all.length;) {
+    let j = i;
+    while (j + 1 < all.length && all[j + 1][0] === all[i][0]) j++;
+    const r = (i + j) / 2 + 1, t = j - i + 1;
+    tie += t * t * t - t;
+    for (let k = i; k <= j; k++) ranks[k] = r;
+    i = j + 1;
+  }
+  const n1 = a.length, n2 = b.length, N = n1 + n2;
+  const r1 = all.reduce((s, x, i) => s + (x[1] === 0 ? ranks[i] : 0), 0);
+  const u = r1 - (n1 * (n1 + 1)) / 2;
+  const mu = (n1 * n2) / 2;
+  const sd = Math.sqrt((n1 * n2 / 12) * (N + 1 - tie / (N * (N - 1))));
+  if (!sd) return { z: 0, p: 1 };
+  const z = (u - mu) / sd;
+  return { z, p: 2 * (1 - normCdf(Math.abs(z))) };
+}
+function normCdf(x) {
+  // Abramowitz & Stegun 7.1.26
+  const t = 1 / (1 + 0.3275911 * x / Math.SQRT2);
+  const y = 1 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-(x * x) / 2);
+  return 0.5 * (1 + y);
+}
+
+// Recent sessions against the same number just before them.
+// verdict: 'early' (not enough yet), 'better', 'worse' or 'steady'.
+export function compareWindows(rows, { maxWindow = 10, minSessions = 3, minArrows = 20 } = {}) {
+  const k = Math.min(maxWindow, Math.floor(rows.length / 2));
+  const res = { k, verdict: 'early', recent: null, earlier: null, change: null, p: null };
+  if (k < minSessions) return res;
+  const recent = rows.slice(-k), earlier = rows.slice(-2 * k, -k);
+  const pool = (rs) => rs.flatMap((r) => r.radii);
+  const a = pool(recent), b = pool(earlier);
+  const mean = (v) => v.reduce((s, x) => s + x, 0) / v.length;
+  res.recent = mean(a);
+  res.earlier = mean(b);
+  res.change = (res.recent - res.earlier) / res.earlier;
+  if (a.length < minArrows || b.length < minArrows) return res;
+  res.p = mannWhitney(a, b).p;
+  res.verdict = res.p < 0.05 ? (res.recent < res.earlier ? 'better' : 'worse') : 'steady';
+  return res;
+}

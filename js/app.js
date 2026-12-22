@@ -1,7 +1,7 @@
 import { FACE_TYPES, STYLES, CM, defaultTarget, resolve, uid } from './targets.js';
 import { homography, apply, isConvex } from './geometry.js';
 import { assignSpots } from './assign.js';
-import { offsets, summarize, fmtLen, fmtBias, fmtArrow, clock } from './stats.js';
+import { offsets, summarize, fmtLen, fmtBias, fmtArrow, clock, progressRows, rolling, compareWindows } from './stats.js';
 import { suggestArrows } from './detect.js';
 import { Stage } from './stage.js';
 import { loadImageFile, flattenTight, flatSize, toBlob, blobToCanvas, blobToDataURL, dataURLToBlob } from './photo.js';
@@ -10,7 +10,7 @@ import * as plots from './plots.js';
 import { drawFace } from './targets.js';
 import * as db from './store.js';
 
-const APP_VERSION = '1.11';
+const APP_VERSION = '1.12';
 const appEl = document.getElementById('app');
 const sheetEl = document.getElementById('sheet');
 
@@ -918,6 +918,7 @@ SCREENS.patterns = {
         <label class="check"><input type="checkbox" data-change="f-flyers" ${F.flyers ? 'checked' : ''}> Show flyers on the map</label>
       </section>
       ${data.pts.length ? `
+      ${progressSection(F)}
       ${rule('Heat Map')}
       <section class="parchment">
         <div class="center">${chips('f-heat', [['dots', 'Each arrow'], ['cloud', 'Heat cloud']], F.heat || 'dots')}</div>
@@ -962,6 +963,7 @@ SCREENS.patterns = {
       const p = data.pts.filter((q) => q.spot === c.dataset.spot);
       drawPattern(c, p, { size: mw, units: units(), mode: F.mode, bias: summarize(p).bias });
     }
+    mountProgress(F, w);
     if (data.rows.length > 1) {
       const pins = D.pins.filter((p) => data.rows.length && p.at >= data.rows[0].t - 30 * 864e5).map((p) => p.at);
       trendChart('trend-miss', data.rows, [
@@ -1065,6 +1067,102 @@ function gather(F) {
   const order = ['TL', 'TR', 'T', 'C', 'M', 'BL', 'BR', 'B'];
   const spots = Object.keys(spotLabels).sort((a, b) => order.indexOf(a) - order.indexOf(b));
   return { pts, rows, spots, spotLabels };
+}
+
+// ---------- Progress ----------
+// Precision (group size) and accuracy (where the group's center sits),
+// with every arrow scaled to one reference distance so ends at 20 and
+// 40 yd compare fairly. Uses the same filters as the rest of Patterns.
+const PROG_REF = 20; // reference distance, in the user's distance unit
+function gatherProgress(F) {
+  const now = Date.now();
+  const lastPin = D.pins[D.pins.length - 1];
+  const from = F.range === '30' ? now - 30 * 864e5 : F.range === '90' ? now - 90 * 864e5 : F.range === 'pins' && lastPin ? lastPin.at : 0;
+  const want = D.settings.distUnit;
+  const sessions = [];
+  for (const s of D.sessions) {
+    const f = faceOf(s);
+    const ends = s.ends.filter((e) => e.at >= from && (!F.dist || F.dist === 'all' || atDistance(s, e, +F.dist)));
+    const half = Math.ceil(ends.length / 2);
+    const pts = [];
+    ends.forEach((e, i) => {
+      const ed = endDist(s, e);
+      const v = ed ? (ed.u === want ? ed.d : want === 'm' ? ed.d * 0.9144 : ed.d / 0.9144) : PROG_REF;
+      const k = PROG_REF / (v || PROG_REF);
+      for (const o of offsets(f, e.arrows)) {
+        if (F.group !== 'all' && o.group !== F.group) continue;
+        pts.push({ ...o, nx: o.dx * k, ny: o.dy * k, inSpot: o.d <= o.r, late: ends.length > 1 && i >= half });
+      }
+    });
+    if (pts.length) sessions.push({ t: s.startedAt, id: s.id, pts });
+  }
+  return progressRows(sessions);
+}
+
+function progressSection(F) {
+  const rows = gatherProgress(F);
+  if (!rows.length) return '';
+  const u = units(), du = D.settings.distUnit;
+  const cmp = compareWindows(rows);
+  const lastPin = D.pins[D.pins.length - 1];
+  const since = lastPin ? rows.filter((r) => r.t >= lastPin.at) : rows;
+  const accRows = since.length ? since : rows;
+  const nAcc = accRows.reduce((a, r) => a + r.n, 0);
+  const bias = { dx: accRows.reduce((a, r) => a + r.bx * r.n, 0) / nAcc, dy: accRows.reduce((a, r) => a + r.by * r.n, 0) / nAcc };
+  bias.d = Math.hypot(bias.dx, bias.dy);
+  const roll = rolling(rows.map((r) => r.prec));
+  const precNow = cmp.recent ?? roll[roll.length - 1];
+  const pct = (x) => `${Math.round(Math.abs(x) * 100)}%`;
+  const delta = cmp.change == null ? '' : `<span class="delta ${cmp.change < 0 ? 'up' : cmp.change > 0 ? 'down' : ''}">${cmp.change < 0 ? '▼' : '▲'} ${pct(cmp.change)}</span>`;
+  const verdicts = {
+    early: ['Too early to tell', `Once you have ${6 - Math.min(rows.length, 6) ? `${plural(6 - Math.min(rows.length, 6), 'more session')} (3+ arrows each)` : 'a few more arrows'}, this compares your recent sessions with the ones before them.`],
+    better: ['Real improvement', `Your groups are ${pct(cmp.change)} tighter over your last ${cmp.k} sessions than the ${cmp.k} before. That’s very unlikely to be chance.`],
+    worse: ['Groups are opening up', `Your groups are ${pct(cmp.change)} wider over your last ${cmp.k} sessions than the ${cmp.k} before, more than normal day-to-day ups and downs. Worth checking form, gear or fatigue.`],
+    steady: ['No clear change yet', cmp.change == null ? '' : `${pct(cmp.change)} ${cmp.change < 0 ? 'tighter' : 'wider'} over your last ${cmp.k} sessions than the ${cmp.k} before, but that’s still within normal day-to-day ups and downs. More ends will settle it.`],
+  };
+  const [vTitle, vText] = verdicts[cmp.verdict];
+  const best = rows.filter((r) => r.n >= 6).reduce((a, r) => (!a || r.prec < a.prec ? r : a), null);
+  const recentRows = cmp.k >= 3 ? rows.slice(-cmp.k) : rows;
+  const earlierRows = cmp.k >= 3 ? rows.slice(-2 * cmp.k, -cmp.k) : [];
+  const share = (rs, key) => { const n = rs.reduce((a, r) => a + r.n, 0); return n ? rs.reduce((a, r) => a + r[key] * r.n, 0) / n : null; };
+  const inNow = share(recentRows, 'inSpot'), inBefore = earlierRows.length ? share(earlierRows, 'inSpot') : null;
+  const flyN = recentRows.reduce((a, r) => a + r.flyers, 0), flyT = recentRows.reduce((a, r) => a + r.total, 0);
+  const fades = recentRows.filter((r) => r.earlySpread && r.lateSpread).map((r) => r.lateSpread / r.earlySpread - 1);
+  const fade = fades.length >= 2 ? fades.reduce((a, v) => a + v, 0) / fades.length : null;
+  return `${rule('Progress')}
+    <section class="parchment progress">
+      <div class="prog-tiles">
+        <div class="prog-tile"><span class="pt-label">Precision</span><b>${fmtLen(precNow, u)}</b>${delta}
+          <small>Group size at ${PROG_REF} ${du}, ${cmp.k >= 3 ? `last ${plural(cmp.k, 'session')}` : 'recent average'}</small></div>
+        <div class="prog-tile"><span class="pt-label">Accuracy</span><b>${fmtLen(bias.d, u)}</b><span class="delta">${esc(aimDir(bias))}</span>
+          <small>Group center from the bullseye at ${PROG_REF} ${du}, ${lastPin && since.length ? `since pins set ${fmtShort(lastPin.at)}` : 'all sessions'}</small></div>
+      </div>
+      <div class="verdict v-${cmp.verdict}"><b>${vTitle}</b>${vText ? `<span>${vText}</span>` : ''}</div>
+      <h4>Group size over time</h4>
+      <div class="legend"><span><i class="line" style="background:${th().series.spread}"></i>5-session average</span><span><i class="swatch" style="background:${th().series.miss}"></i>Each session</span><span><i class="flagkey">⚑</i>Set pins</span></div>
+      <figure class="trend"><canvas id="trend-prog"></canvas><div class="tip" hidden></div></figure>
+      <dl class="stats">
+        <div><dt>Best session</dt><dd>${best ? `${fmtLen(best.prec, u)} <small>${fmtShort(best.t)}</small>` : '–'}</dd></div>
+        <div><dt>In the spot</dt><dd>${inNow != null ? `${Math.round(inNow * 100)}%` : '–'}${inBefore != null ? ` <small>was ${Math.round(inBefore * 100)}%</small>` : ''}</dd></div>
+        <div><dt>Flyers</dt><dd>${flyT ? `${Math.round((flyN / flyT) * 100)}%` : '–'} <small>of arrows</small></dd></div>
+        <div><dt>Late ends</dt><dd>${fade == null ? '–' : Math.abs(fade) < 0.05 ? 'holding steady' : `${pct(fade)} ${fade > 0 ? 'wider' : 'tighter'}`} <small>vs early ends</small></dd></div>
+      </dl>
+      <p class="muted small">Precision is the skill number: how tightly your arrows land together. Accuracy is mostly sight setup, so it resets when you move your pins. Every arrow is scaled to ${PROG_REF} ${du} so different distances compare fairly; flyers are left out.</p>
+    </section>`;
+}
+const aimDir = (b) => fmtBias(b, units()).replace(/^[\d.]+ (in|cm) ?/, '') || 'centered';
+
+function mountProgress(F, w) {
+  const c = document.getElementById('trend-prog');
+  if (!c) return;
+  const rows = gatherProgress(F);
+  const roll = rolling(rows.map((r) => r.prec));
+  const trows = rows.map((r, i) => ({ t: r.t, label: fmtShort(r.t), id: r.id, values: { prec: r.prec, roll: roll[i] } }));
+  const pins = D.pins.filter((p) => trows.length && p.at >= trows[0].t - 30 * 864e5).map((p) => p.at);
+  trendChart('trend-prog', trows, [
+    { key: 'prec', name: 'Session group size', color: th().series.miss, line: false, dotSize: 3.5 },
+    { key: 'roll', name: '5-session average', color: th().series.spread, dots: false, lineWidth: 2.5 },
+  ], pins, w);
 }
 
 function trendChart(id, rows, series, pins, width, zero = false) {
