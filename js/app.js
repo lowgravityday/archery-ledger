@@ -606,7 +606,7 @@ SCREENS.mark = {
   html() {
     const s = sessionById(W.sessionId);
     const n = W.endId ? s.ends.findIndex((e) => e.id === W.endId) + 1 : s.ends.length + 1;
-    return `<div class="fbar"><button class="icon" data-act="cancel-end" aria-label="Cancel">✕</button>
+    return `<div class="fbar"><button class="icon back" data-act="cancel-end" aria-label="Back to the session">‹</button>
       <h2>End ${n}</h2><span class="count" id="mark-count"></span></div>
       <div class="stage-host" id="stage"></div>
       <div class="fpanel" id="mark-panel"></div>`;
@@ -725,9 +725,10 @@ function refreshMark() {
         ${W.hasPhoto ? '' : `<button class="btn plain" data-act="undo" ${W.undo?.length ? '' : 'disabled'}>↶ Undo</button>`}
         <span class="grow"></span>
         ${W.endId ? `<button class="btn plain danger-text" data-act="del-end">Delete</button>` : ''}
-        <button class="btn gold" data-act="save-end" ${W.arrows.length ? '' : 'disabled'}>Save end</button>
+        <span class="autosave" id="autosave" role="status"></span>
       </div>`;
   }
+  showMarkCount();
   stage?.draw();
   if (W.dirty) scheduleAutosave();
 }
@@ -735,8 +736,12 @@ function refreshMark() {
 function showMarkCount() {
   const el = document.getElementById('mark-count');
   if (!el || !W) return;
-  const saved = W.endId && !W.dirty && !W.saving ? ' · saved' : W.saving ? ' · saving' : '';
-  el.textContent = `${W.arrows.length} of ${W.face.arrowsPerEnd}${saved}`;
+  el.textContent = `${W.arrows.length} of ${W.face.arrowsPerEnd}`;
+  const ind = document.getElementById('autosave');
+  if (!ind) return;
+  const state = W.saving || W.dirty ? 'saving' : W.endId ? 'saved' : 'idle';
+  ind.dataset.state = state;
+  ind.textContent = { saving: 'Saving…', saved: '✓ Saved', idle: 'Saves as you go' }[state];
 }
 
 // While an end is being marked it is saved on its own a moment after each
@@ -1330,8 +1335,6 @@ async function writeEnd(w) {
 async function saveEnd() {
   if (!W || W.leaving) return;
   W.leaving = true;
-  const btn = document.querySelector('[data-act="save-end"]');
-  if (btn) { btn.disabled = true; btn.textContent = 'Saving…'; }
   const w = W;
   if (w.dirty || w.saving || w.photoChanged) await persistEnd();
   else await saveChain;

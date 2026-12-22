@@ -454,3 +454,9 @@ body[data-screen=mark] #toast, body[data-screen=align] #toast { bottom: 150px; }
 .frow.tools { flex-wrap: nowrap; }
 .frow.tools .btn { flex: 1; }
 .btn:disabled { opacity: 0.45; }
+
+/* Auto-save indicator in place of a Save button. */
+.autosave { font-size: 14px; color: var(--parch-2); padding: 0 4px; white-space: nowrap; }
+.autosave[data-state=saved] { color: var(--gold-hi); }
+.autosave[data-state=saving] { opacity: 0.8; }
+.icon.back { font-size: 30px; line-height: 1; padding-bottom: 4px; }
