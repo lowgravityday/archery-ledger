@@ -77,6 +77,7 @@ button { border: none; background: none; cursor: pointer; touch-action: manipula
   /* The visible height, so the bottom panel never slips under Safari's toolbar. */
   height: 100vh;
   height: 100dvh;
+  height: var(--app-h, 100dvh);
   max-width: none;
   display: flex;
   flex-direction: column;

@@ -75,6 +75,8 @@ export function setChartTheme(name) { T = THEMES[name] || THEMES.sherwood; }
 
 // Each spot keeps one color everywhere (fixed order, never re-dealt).
 export const spotColor = (key) => T.spots[key] || '#888';
+// Arrows are numbered, not colored by spot: one color for all of them.
+export const arrowColor = () => T.arrow || T.spots.C;
 
 export function sizeCanvas(canvas, w, h) {
   const dpr = window.devicePixelRatio || 1;
@@ -256,7 +258,7 @@ export function drawPattern(canvas, pts, { size = 300, units = 'in', mode = 'abs
       const a = Math.atan2(y - c, x - c);
       x = c + Math.cos(a) * (size / 2 - 9); y = c + Math.sin(a) * (size / 2 - 9);
     }
-    drawMark(ctx, x, y, 1, { color: spotColor(p.spot), flyer: p.flyer, size: 5.5 });
+    drawMark(ctx, x, y, 1, { color: arrowColor(), flyer: p.flyer, size: 5.5 });
   }
   biasMark(ctx, c, k, bias, R, mode, pts[0]?.r || 1);
   return { R };
@@ -301,7 +303,7 @@ export function drawFaceArrows(canvas, face, arrows, { width = 300, labels = tru
   drawFace(ctx, face, ppi, T.wire ? { wire: T.wire } : {});
   arrows.forEach((a, i) => {
     drawMark(ctx, a.x * ppi, a.y * ppi, 1, {
-      color: spotColor(a.spot), flyer: a.flyer, label: labels ? (a.n ?? i + 1) : null, size,
+      color: arrowColor(), flyer: a.flyer, label: labels ? (a.n ?? i + 1) : null, size,
     });
   });
 }

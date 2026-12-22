@@ -1,7 +1,7 @@
 # Archery Ledger
 
 An archery pattern book. Photograph each end of six arrows, and it shows
-how far each arrow landed from the spot you aimed at. Patterns are shown
+how far each arrow landed from the nearest bullseye. Patterns are shown
 per end, per session, and across every session as a heat map, with flags
 marking when you moved your sight pins.
 
@@ -36,7 +36,7 @@ After the first visit it works offline. When you push changes, bump
    printed spots and tightens the alignment itself.
 4. **Mark the arrows:** with *Auto-suggest* on (Settings), the arrows it found
    appear dashed for you to check. Tap to add, drag to fix, tap an arrow to
-   **call it a flyer** or say which spot it was aimed at.
+   **call it a flyer**.
    Each end is saved automatically as you mark it, and **↶ Undo** takes back
    the last change.
 5. **⚑ Set pins** marks a sight adjustment at that moment. Flags show on the
@@ -68,9 +68,7 @@ the default (`themeChosen` in settings). `tools/make_camo.py` redraws `css/camo.
   even its rings are, models the expected color at each distance from the
   center, and picks out small patches that match no nearby ring (nocks,
   shafts, holes). Holes from earlier ends in the session count for less.
-- `js/assign.js`: decides which spot each arrow was aimed at: the cheapest
-  matching of arrows to each spot's arrow count, so a stray that landed near
-  another spot is still charged to the one it was meant for.
+- `js/assign.js`: picks the bullseye each arrow is measured from: the nearest one.
 - `js/stats.js`: misses, group center ("bias"), group size, clock directions.
 - `js/stage.js`: the pinch-zoom, drag and tap canvas, with a magnifier.
 - `js/plots.js`: arrow marks, pattern plots, heat map and trend charts.
@@ -86,7 +84,7 @@ the default (`themeChosen` in settings). `tools/make_camo.py` redraws `css/camo.
 
 ## Stats
 
-- **Miss:** distance from the arrow to the center of the spot it was aimed at.
+- **Miss:** distance from the arrow to the nearest bullseye. Flyers are left out.
 - **Group sits:** the average of the misses as arrows (direction and size):
   where the group is centered relative to the aim point. Steady, sizeable
   "sits" numbers are what a sight adjustment fixes.

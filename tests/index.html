@@ -51,28 +51,27 @@ test('crossed pins are not convex', () => {
   ok(!isConvex([[0, 0], [10, 10], [10, 0], [0, 10]]), 'bow tie');
 });
 
-// ---- Spot assignment ----
+// ---- Nearest bullseye ----
 const face = resolve(defaultTarget('five-corner'));
 const S = Object.fromEntries(face.spots.map((s) => [s.key, s]));
 const at = (key, dx = 0, dy = 0, extra = {}) => ({ id: key + dx + dy, x: S[key].x + dx, y: S[key].y + dy, ...extra });
 
-test('five-spot: one per corner, two in the center', () => {
+test('each arrow is measured from its nearest bullseye', () => {
   const arrows = [at('TL', 0.5), at('TR', -0.3, 0.2), at('BR'), at('BL', 1), at('C', 0.4), at('C', -1, 1)];
   const r = assignSpots(face, arrows);
   ok(r.map((a) => a.spot).join() === 'TL,TR,BR,BL,C,C', r.map((a) => a.spot).join());
 });
-test('a flyer near the center is charged to the corner it was meant for', () => {
-  // Nothing hit the top-right; three arrows are near the center.
-  const arrows = [at('TL'), at('BR'), at('BL'), at('C', 0.5), at('C', -0.5), at('C', 3.5, -3.5)];
+test('a stray arrow goes to whichever bullseye it is closest to', () => {
+  // Three arrows near the center, none at the top right: all three count to the center.
+  const arrows = [at('TL'), at('BR'), at('BL'), at('C', 0.5), at('C', -0.5), at('C', 2, -2)];
   const r = assignSpots(face, arrows);
-  ok(r[5].spot === 'TR', `stray went to ${r[5].spot}`);
-  ok(r[3].spot === 'C' && r[4].spot === 'C', 'center pair stays');
+  ok(r.slice(3).every((a) => a.spot === 'C'), r.map((a) => a.spot).join());
 });
-test('a pinned spot is kept', () => {
-  const arrows = [at('C', 0.2, 0, { locked: true, spot: 'TL' })];
-  ok(assignSpots(face, arrows)[0].spot === 'TL');
+test('old pinned spots are ignored', () => {
+  const r = assignSpots(face, [at('C', 0.2, 0, { locked: true, spot: 'TL' })]);
+  ok(r[0].spot === 'C' && !r[0].locked, `${r[0].spot} ${r[0].locked}`);
 });
-test('a seventh arrow still gets a spot', () => {
+test('extra arrows still get a bullseye', () => {
   const arrows = [at('TL'), at('TR'), at('BR'), at('BL'), at('C'), at('C', 1), at('TL', 0.3)];
   const r = assignSpots(face, arrows);
   ok(r.every((a) => a.spot), 'all assigned');

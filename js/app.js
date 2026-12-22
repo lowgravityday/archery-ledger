@@ -5,12 +5,12 @@ import { offsets, summarize, fmtLen, fmtBias, fmtArrow, clock } from './stats.js
 import { suggestArrows } from './detect.js';
 import { Stage } from './stage.js';
 import { loadImageFile, flattenTight, flatSize, toBlob, blobToCanvas, blobToDataURL, dataURLToBlob } from './photo.js';
-import { drawMark, drawPattern, drawHeat, drawFaceArrows, drawTrend, spotColor, sizeCanvas, dotCss, setChartTheme } from './plots.js';
+import { drawMark, drawPattern, drawHeat, drawFaceArrows, drawTrend, arrowColor, sizeCanvas, dotCss, setChartTheme } from './plots.js';
 import * as plots from './plots.js';
 import { drawFace } from './targets.js';
 import * as db from './store.js';
 
-const APP_VERSION = '1.0';
+const APP_VERSION = '1.1';
 const appEl = document.getElementById('app');
 const sheetEl = document.getElementById('sheet');
 
@@ -85,7 +85,59 @@ const COPY = {
 };
 const copy = () => COPY[theme()];
 
+// Every arrow is measured from its nearest bullseye. Ends saved before this
+// rule (when arrows were matched to the spot they were aimed at) are
+// brought up to date once, here.
+async function rescore() {
+  for (const s of D.sessions) {
+    let changed = false;
+    for (const e of s.ends) {
+      const next = assignSpots(faceOf(s), e.arrows);
+      if (next.some((a, i) => a.spot !== e.arrows[i].spot || e.arrows[i].locked)) { e.arrows = next; changed = true; }
+    }
+    if (changed) await db.put('sessions', s);
+  }
+}
+
+// ---------- Fitting the screen ----------
+// iPhones report their status bar / home bar sizes through CSS env(). If that
+// comes back as zero while the page clearly fills the whole screen (Home Screen
+// app), fall back to the usual sizes so nothing hides under them. The visible
+// height is measured too, so the marking screen's bottom panel stays on screen.
+const SCREEN = { top: 0, bottom: 0, fallback: false, standalone: false };
+function fitScreen() {
+  const root = document.documentElement.style;
+  root.setProperty('--app-h', `${window.innerHeight}px`);
+  const probe = document.createElement('div');
+  probe.style.cssText = 'position:fixed;visibility:hidden;padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom)';
+  document.body.appendChild(probe);
+  const cs = getComputedStyle(probe);
+  let top = parseFloat(cs.paddingTop) || 0, bottom = parseFloat(cs.paddingBottom) || 0;
+  probe.remove();
+  const standalone = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+  const iphone = /iPhone/.test(navigator.userAgent);
+  const portrait = window.innerHeight > window.innerWidth;
+  const fullScreen = Math.abs(window.innerHeight - Math.max(screen.height, screen.width)) < 2;
+  let fallback = false;
+  if (iphone && standalone && portrait && fullScreen) {
+    const notch = Math.max(screen.height, screen.width) >= 812;
+    if (!top) { top = notch ? 50 : 20; fallback = true; }
+    if (!bottom && notch) { bottom = 34; fallback = true; }
+  }
+  if (fallback) {
+    root.setProperty('--safe-top', `${top}px`);
+    root.setProperty('--safe-bottom', `${bottom}px`);
+  } else {
+    root.removeProperty('--safe-top');
+    root.removeProperty('--safe-bottom');
+  }
+  Object.assign(SCREEN, { top, bottom, fallback, standalone });
+}
+window.addEventListener('resize', fitScreen);
+window.addEventListener('orientationchange', () => setTimeout(fitScreen, 300));
+
 async function boot() {
+  fitScreen();
   db.persist();
   const [sessions, pins, targets, settings] = await Promise.all([
     db.getAll('sessions'), db.getAll('pins'), db.getAll('targets'), db.kvGet('settings'),
@@ -99,6 +151,7 @@ async function boot() {
     await db.put('targets', t);
     D.targets.push(t);
   }
+  await rescore();
   applyTheme();
   render();
   if ('serviceWorker' in navigator && !['127.0.0.1', 'localhost'].includes(location.hostname)) {
@@ -373,12 +426,11 @@ SCREENS.targetEdit = {
           <select data-change="te-style">${Object.entries(STYLES).map(([k, s]) => `<option value="${k}" ${k === f.style ? 'selected' : ''}>${s.label}</option>`).join('')}</select>
         </label>
       </section>
-      ${rule('Arrows aimed at each spot')}
+      ${rule('Arrows per end')}
       <section class="parchment form">
-        <p class="muted small">How many arrows of each end you aim at each spot. Used to work out which spot an arrow was meant for, so a flyer near another spot still counts against the one you aimed at.</p>
-        ${f.spots.map((s, i) => `<div class="quota"><span class="swatch" style="background:${spotColor(s.key)}"></span><span>${s.label}</span>
-          <span class="stepper"><button data-act="te-quota" data-i="${i}" data-d="-1" aria-label="Fewer">−</button><b>${f.quotas[i]}</b><button data-act="te-quota" data-i="${i}" data-d="1" aria-label="More">+</button></span></div>`).join('')}
-        <p class="muted small">${plural(f.arrowsPerEnd, 'arrow')} an end.</p>
+        <div class="quota"><span>Arrows in each end</span>
+          <span class="stepper"><button data-act="te-per-end" data-d="-1" aria-label="Fewer">−</button><b>${f.arrowsPerEnd}</b><button data-act="te-per-end" data-d="1" aria-label="More">+</button></span></div>
+        <p class="muted small">Each arrow is measured from the bullseye nearest to it.</p>
       </section>
       <button class="btn gold big" data-act="te-save">Save target</button>
       ${!isNew && D.targets.length > 1 ? `<button class="btn danger" data-act="te-delete">Delete target</button>` : ''}
@@ -436,9 +488,9 @@ SCREENS.session = {
         <div class="center">${chips('sess-mode', [['abs', 'Actual size'], ['rel', 'Relative to spot']], V.mode)}</div>
         <div class="plots">
           <figure><canvas id="sess-face"></canvas><figcaption>Where they landed</figcaption></figure>
-          <figure><canvas id="sess-pattern"></canvas><figcaption>Every arrow against its own aim point</figcaption></figure>
+          <figure><canvas id="sess-pattern"></canvas><figcaption>Every arrow against its nearest bullseye</figcaption></figure>
         </div>
-        ${legend(f)}
+        ${legend()}
         ${statsBlock(sum)}
         ${spotTable(f, pts)}
       </section>` : ''}
@@ -475,8 +527,8 @@ function endRow(s, f, e, i) {
   </button>`;
 }
 
-function legend(f) {
-  return `<div class="legend">${f.spots.map((s) => `<span><i class="swatch" style="background:${spotColor(s.key)}"></i>${s.label}</span>`).join('')}
+function legend() {
+  return `<div class="legend"><span><i class="swatch" style="background:${arrowColor()}"></i>Arrow</span>
     <span><i class="swatch flyer"></i>Flyer</span><span><i class="xmark">+</i>Center of the group</span></div>`;
 }
 
@@ -497,7 +549,7 @@ function spotTable(f, pts) {
     const p = pts.filter((q) => q.spot === s.key);
     if (!p.length) return '';
     const m = summarize(p);
-    return `<tr><td><i class="swatch" style="background:${spotColor(s.key)}"></i>${s.label}</td><td>${p.length}${m.flyers ? `<small> (${m.flyers}F)</small>` : ''}</td>
+    return `<tr><td>${s.label}</td><td>${p.length}${m.flyers ? `<small> (${m.flyers}F)</small>` : ''}</td>
       <td>${fmtLen(m.avgMiss, u)}</td><td>${fmtBias(m.bias, u)}</td></tr>`;
   }).join('');
   return `<table class="spot-table"><thead><tr><th>Spot</th><th>Arrows</th><th>Avg miss</th><th>Sits</th></tr></thead><tbody>${rows}</tbody></table>`;
@@ -679,7 +731,7 @@ function drawMarkOverlay(ctx, s) {
     }
   }
   W.arrows.forEach((a, i) => drawMark(ctx, a.x * p, a.y * p, s, {
-    color: spotColor(a.spot), label: i + 1, flyer: a.flyer, suggested: a.suggested, selected: a.id === W.selected,
+    color: arrowColor(), label: i + 1, flyer: a.flyer, suggested: a.suggested, selected: a.id === W.selected,
   }));
   ctx.restore();
 }
@@ -691,18 +743,12 @@ function refreshMark() {
   showMarkCount();
   const sel = W.arrows.find((a) => a.id === W.selected);
   const pending = W.arrows.filter((a) => a.suggested).length;
-  const key = `<div class="legend mark-key">${f.spots.map((q) => `<span><i class="swatch" style="background:${spotColor(q.key)}"></i>${q.label}</span>`).join('')}</div>`;
   if (sel) {
     const i = W.arrows.indexOf(sel);
     const off = offsets(f, [sel])[0];
     const sp = f.spots.find((q) => q.key === sel.spot);
-    panel.innerHTML = `${key}
-      <p class="sel-title"><b>Arrow ${i + 1}</b> · ${fmtArrow(off, units())} from ${sp ? sp.label.toLowerCase() : '?'}</p>
-      <div class="field"><span class="small muted">Aimed at</span>
-        <span class="chips wrap">
-          <button class="chip ${!sel.locked ? 'on' : ''}" data-act="arrow-spot" data-key="">Auto</button>
-          ${f.spots.map((q) => `<button class="chip ${sel.locked && sel.spot === q.key ? 'on' : ''}" data-act="arrow-spot" data-key="${q.key}"><i class="swatch" style="background:${spotColor(q.key)}"></i>${q.key}</button>`).join('')}
-        </span></div>
+    panel.innerHTML = `
+      <p class="sel-title"><b>Arrow ${i + 1}</b> · ${sel.flyer ? 'flyer, left out of the numbers' : `${fmtArrow(off, units())} from the nearest bullseye`}</p>
       <div class="frow">
         <button class="btn ${sel.flyer ? 'crimson' : 'moss'}" data-act="arrow-flyer">${sel.flyer ? '✓ Flyer' : 'Call it a flyer'}</button>
         <button class="btn plain" data-act="arrow-remove">Remove</button>
@@ -711,9 +757,9 @@ function refreshMark() {
       </div>`;
   } else {
     const sum = summarize(offsets(f, W.arrows));
-    panel.innerHTML = `${key}
+    panel.innerHTML = `
       <p class="hint">${pending ? `<b>${plural(pending, 'suggestion')}</b> (dashed). Drag any that are off onto the hole; tap one to remove it or call it a flyer.`
-        : W.arrows.length ? 'Tap an arrow to call it a flyer or change its spot. Drag to move it.'
+        : W.arrows.length ? 'Tap an arrow to call it a flyer or remove it. Drag to move it.'
         : 'Tap where each arrow went in. Pinch to zoom; drag a mark to fine-tune it.'}</p>
       ${sum.avgMiss != null ? `<p class="live">Avg miss <b>${fmtLen(sum.avgMiss, units())}</b> · group ${fmtLen(sum.spread, units())} · sits ${fmtBias(sum.bias, units())}</p>` : ''}
       ${W.hasPhoto ? `<div class="frow tools">
@@ -810,7 +856,7 @@ SCREENS.patterns = {
       </section>
       ${rule('Spot by Spot')}
       <section class="parchment">
-        <div class="multiples">${data.spots.map((k) => `<figure class="${['C', 'M', 'T', 'B'].includes(k) ? 'wide' : ''}"><canvas data-spot="${k}"></canvas><figcaption><i class="swatch" style="background:${spotColor(k)}"></i>${data.spotLabels[k]}</figcaption></figure>`).join('')}</div>
+        <div class="multiples">${data.spots.map((k) => `<figure class="${['C', 'M', 'T', 'B'].includes(k) ? 'wide' : ''}"><canvas data-spot="${k}"></canvas><figcaption>${data.spotLabels[k]}</figcaption></figure>`).join('')}</div>
       </section>
       ${data.rows.length > 1 ? `
       ${rule('Session by Session')}
@@ -947,6 +993,7 @@ SCREENS.settings = {
       </section>
       <button class="btn danger" data-act="erase">Erase everything</button>
       <p class="muted small center">Archery Ledger ${APP_VERSION}</p>
+      <p class="muted small center">Screen: ${window.innerWidth}×${window.innerHeight} · top ${Math.round(SCREEN.top)} · bottom ${Math.round(SCREEN.bottom)}${SCREEN.fallback ? ' (estimated)' : ''} · ${SCREEN.standalone ? 'Home Screen app' : 'browser'}</p>
     </main>`;
   },
   async mount() {
@@ -1033,12 +1080,13 @@ const ACT = {
   'pick-target': (el) => { V.ns.targetId = el.dataset.id; render(); },
   'new-target': (el) => go('targetEdit', { draft: { ...defaultTarget('five-corner'), name: 'Five-spot practice face' }, returnTo: el.dataset.return }),
   'edit-target': (el) => go('targetEdit', { draft: structuredClone(D.targets.find((t) => t.id === el.dataset.id)), returnTo: 'targets' }),
-  'te-quota'(el) {
-    const f = resolve(V.draft);
-    const q = [...f.quotas];
-    const i = +el.dataset.i;
-    q[i] = Math.max(0, Math.min(12, q[i] + +el.dataset.d));
-    if (q.reduce((a, b) => a + b, 0) < 1) return;
+  'te-per-end'(el) {
+    // Only the total matters now; the change goes on the last spot that has room.
+    const q = [...resolve(V.draft).quotas];
+    const total = q.reduce((a, b) => a + b, 0) + +el.dataset.d;
+    if (total < 1 || total > 24) return;
+    if (+el.dataset.d > 0) q[q.length - 1]++;
+    else { const i = q.findLastIndex((v) => v > 0); q[i]--; }
     V.draft.quotas = q;
     render();
   },
@@ -1164,14 +1212,6 @@ const ACT = {
     go('align');
   },
   suggest: () => runSuggest(false),
-  'arrow-spot'(el) {
-    remember();
-    const a = W.arrows.find((q) => q.id === W.selected);
-    if (!el.dataset.key) { a.locked = false; } else { a.locked = true; a.spot = el.dataset.key; }
-    W.dirty = true;
-    reassign();
-    refreshMark();
-  },
   'arrow-flyer'() {
     remember();
     const a = W.arrows.find((q) => q.id === W.selected);
@@ -1315,7 +1355,7 @@ async function writeEnd(w) {
   const tc = t.getContext('2d');
   tc.drawImage(w.flat, 0, 0, tw, th);
   const k = tw / f.width;
-  arrows.forEach((a) => drawMark(tc, a.x * k, a.y * k, 1, { color: spotColor(a.spot), flyer: a.flyer, size: 5 }));
+  arrows.forEach((a) => drawMark(tc, a.x * k, a.y * k, 1, { color: arrowColor(), flyer: a.flyer, size: 5 }));
   const thumb = t.toDataURL('image/jpeg', 0.72);
 
   const now = s.ends.find((e) => e.id === w.endId);   // may have appeared while the photo encoded
