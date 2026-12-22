@@ -457,7 +457,9 @@ body[data-screen=mark] #toast, body[data-screen=align] #toast { bottom: 150px; }
 .btn:disabled { opacity: 0.45; }
 
 /* Auto-save indicator in place of a Save button. */
-.autosave { font-size: 14px; color: var(--parch-2); padding: 0 4px; white-space: nowrap; }
+.ftitle { flex: 1; display: flex; flex-direction: column; align-items: center; min-width: 0; }
+.ftitle h2 { flex: none; }
+.autosave { display: block; margin-top: 1px; font-family: var(--body); font-size: 12.5px; letter-spacing: 0.02em; text-transform: none; color: var(--parch-2); white-space: nowrap; }
 .autosave[data-state=saved] { color: var(--gold-hi); }
 .autosave[data-state=saving] { opacity: 0.8; }
 .icon.back { font-size: 30px; line-height: 1; padding-bottom: 4px; }

@@ -10,7 +10,7 @@ import * as plots from './plots.js';
 import { drawFace } from './targets.js';
 import * as db from './store.js';
 
-const APP_VERSION = '1.2';
+const APP_VERSION = '1.3';
 const appEl = document.getElementById('app');
 const sheetEl = document.getElementById('sheet');
 
@@ -659,7 +659,7 @@ SCREENS.mark = {
     const s = sessionById(W.sessionId);
     const n = W.endId ? s.ends.findIndex((e) => e.id === W.endId) + 1 : s.ends.length + 1;
     return `<div class="fbar"><button class="icon back" data-act="cancel-end" aria-label="Back to the session">‹</button>
-      <h2>End ${n}</h2><span class="count" id="mark-count"></span></div>
+      <div class="ftitle"><h2>End ${n}</h2><span class="autosave" id="autosave" role="status"></span></div><span class="count" id="mark-count"></span></div>
       <div class="stage-host" id="stage"></div>
       <div class="fpanel" id="mark-panel"></div>`;
   },
@@ -771,7 +771,6 @@ function refreshMark() {
         ${W.hasPhoto ? '' : `<button class="btn plain" data-act="undo" ${W.undo?.length ? '' : 'disabled'}>↶ Undo</button>`}
         <span class="grow"></span>
         ${W.endId ? `<button class="btn plain danger-text" data-act="del-end">Delete</button>` : ''}
-        <span class="autosave" id="autosave" role="status"></span>
       </div>`;
   }
   showMarkCount();
