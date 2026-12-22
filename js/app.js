@@ -10,7 +10,7 @@ import * as plots from './plots.js';
 import { drawFace } from './targets.js';
 import * as db from './store.js';
 
-const APP_VERSION = '1.9';
+const APP_VERSION = '1.10';
 const appEl = document.getElementById('app');
 const sheetEl = document.getElementById('sheet');
 
@@ -820,12 +820,7 @@ function refreshMark() {
   } else {
     const sum = summarize(offsets(f, W.arrows));
     panel.innerHTML = `
-      <div class="end-dist"><span>Distance</span>
-        <button class="step" data-act="end-dist" data-d="-1" aria-label="One ${W.distUnit} less">−</button>
-        <input type="number" inputmode="numeric" min="1" max="200" value="${W.distance}" data-change="end-dist" aria-label="Distance for this end">
-        <em>${W.distUnit}</em>
-        <button class="step" data-act="end-dist" data-d="1" aria-label="One ${W.distUnit} more">+</button>
-      </div>
+      <div class="end-dist"><span>Distance</span>${distSlider('end', W.distance)}</div>
       <p class="hint">${pending ? `<b>${plural(pending, 'suggestion')}</b> (dashed). Drag any that are off onto the hole; tap one to remove it or call it a flyer.`
         : W.arrows.length ? 'Tap an arrow to call it a flyer or remove it. Drag to move it.'
         : 'Tap where each arrow went in. Pinch to zoom; drag a mark to fine-tune it.'}</p>
@@ -850,9 +845,7 @@ function refreshMark() {
 // distance for the next end, until it's changed again.
 function setEndDistance(v) {
   if (!W) return;
-  v = Math.round(+v);
-  if (!(v >= 1)) { refreshMark(); return; }
-  v = Math.min(200, v);
+  v = clampDist(+v || lastDistance());
   W.distance = v;
   D.settings.lastDistance = v;
   saveSettings();
@@ -990,27 +983,51 @@ SCREENS.patterns = {
 // The slider settles on the 5s (40, 45, 50…) when you're within a unit of
 // one; the − and + buttons step a single unit for anything in between.
 const DIST_MIN = 10, DIST_MAX = 120;
+const clampDist = (v) => Math.max(DIST_MIN, Math.min(DIST_MAX, Math.round(v)));
+// The slider row, shared by the Patterns filter (for="filter") and the
+// distance of the end being marked (for="end").
+function distSlider(target, v, { off = false } = {}) {
+  const u = target === 'end' ? (W?.distUnit || D.settings.distUnit) : D.settings.distUnit;
+  return `<div class="dist-row ${off ? 'off' : ''}" data-for="${target}">
+      <button class="step" data-act="dist-step" data-d="-1" aria-label="One ${u} less">−</button>
+      <input type="range" min="${DIST_MIN}" max="${DIST_MAX}" step="1" value="${clampDist(v)}" list="dist-ticks"
+        aria-label="Distance" data-input="dist-slide" data-change="dist-set">
+      <button class="step" data-act="dist-step" data-d="1" aria-label="One ${u} more">+</button>
+      <output>${clampDist(v)} ${u}</output>
+      <datalist id="dist-ticks">${Array.from({ length: (DIST_MAX - DIST_MIN) / 5 + 1 }, (_, i) => `<option value="${DIST_MIN + i * 5}"></option>`).join('')}</datalist>
+    </div>`;
+}
 function distFilter(F) {
   const on = F.dist !== 'all';
-  const v = on ? +F.dist : (F.distPick || 20);
-  const u = D.settings.distUnit;
   return `<div class="dist-filter">
     ${chips('f-dist', [['all', 'All distances']], on ? '' : 'all')}
-    <div class="dist-row ${on ? '' : 'off'}" id="dist-row">
-      <button class="step" data-act="dist-step" data-d="-1" aria-label="One ${u} less">−</button>
-      <input type="range" min="${DIST_MIN}" max="${DIST_MAX}" step="1" value="${v}" list="dist-ticks"
-        aria-label="Distance" data-input="f-dist-slide" data-change="f-dist-set">
-      <button class="step" data-act="dist-step" data-d="1" aria-label="One ${u} more">+</button>
-      <output id="dist-val">${v} ${u}</output>
-    </div>
-    <datalist id="dist-ticks">${Array.from({ length: (DIST_MAX - DIST_MIN) / 5 + 1 }, (_, i) => `<option value="${DIST_MIN + i * 5}"></option>`).join('')}</datalist>
+    ${distSlider('filter', on ? +F.dist : (F.distPick || 20), { off: !on })}
   </div>`;
 }
-function setDistance(v) {
-  v = Math.max(DIST_MIN, Math.min(DIST_MAX, Math.round(v)));
-  V.f.dist = v;
-  V.f.distPick = v;
-  render();
+// Take a slider value into state. While dragging (live) nothing re-renders;
+// when the drag ends or −/+ is tapped, the screen updates.
+function takeDistance(row, v, live) {
+  v = clampDist(v);
+  const input = row.querySelector('input');
+  input.value = v;
+  row.querySelector('output').textContent = `${v} ${row.dataset.for === 'end' ? W.distUnit : D.settings.distUnit}`;
+  if (row.dataset.for === 'end') {
+    if (live) {
+      W.distance = v;
+      D.settings.lastDistance = v;
+      W.dirty = true;
+      scheduleAutosave();
+      clearTimeout(takeDistance.t);
+      takeDistance.t = setTimeout(saveSettings, 400);
+      return;
+    }
+    setEndDistance(v);
+  } else {
+    row.classList.remove('off');
+    V.f.dist = v;
+    V.f.distPick = v;
+    if (!live) render();
+  }
 }
 
 // Was this end shot at distance d (in the chosen distance unit)? Ends logged
@@ -1344,10 +1361,9 @@ const ACT = {
     refreshMark();
   },
   'dist-step'(el) {
-    const base = V.f.dist === 'all' ? (V.f.distPick || 20) : +V.f.dist;
-    setDistance(base + +el.dataset.d);
+    const row = el.closest('.dist-row');
+    takeDistance(row, +row.querySelector('input').value + +el.dataset.d, false);
   },
-  'end-dist'(el) { setEndDistance(W.distance + +el.dataset.d); },
   'arrow-done'() { W.selected = null; refreshMark(); },
   undo() {
     const prev = W.undo?.pop();
@@ -1407,8 +1423,7 @@ const CHANGE = {
   },
   'te-style'(el) { V.draft.style = el.value; drawPreview(); },
   'f-flyers'(el) { V.f.flyers = el.checked; render(); },
-  'f-dist-set'(el) { setDistance(+el.value); },
-  'end-dist'(el) { setEndDistance(+el.value); },
+  'dist-set'(el) { takeDistance(el.closest('.dist-row'), +el.value, false); },
   async import(el) {
     const file = el.files?.[0];
     el.value = '';
@@ -1433,12 +1448,9 @@ const CHANGE = {
 
 const INPUT = {
   // While dragging: settle on the 5s, and show the value without redrawing.
-  'f-dist-slide'(el) {
+  'dist-slide'(el) {
     const v = +el.value, five = Math.round(v / 5) * 5;
-    if (v !== five && Math.abs(v - five) <= 1) el.value = five;
-    const out = document.getElementById('dist-val');
-    if (out) out.textContent = `${el.value} ${D.settings.distUnit}`;
-    document.getElementById('dist-row')?.classList.remove('off');
+    takeDistance(el.closest('.dist-row'), v !== five && Math.abs(v - five) <= 1 ? five : v, true);
   },
   'ns-note': (el) => { V.ns.note = el.value; },
   'te-name': (el) => { V.draft.name = el.value; },
