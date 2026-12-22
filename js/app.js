@@ -5,12 +5,12 @@ import { offsets, summarize, fmtLen, fmtBias, fmtArrow, clock } from './stats.js
 import { suggestArrows } from './detect.js';
 import { Stage } from './stage.js';
 import { loadImageFile, flattenTight, flatSize, toBlob, blobToCanvas, blobToDataURL, dataURLToBlob } from './photo.js';
-import { drawMark, drawPattern, drawHeat, drawFaceArrows, drawTrend, arrowColor, sizeCanvas, dotCss, setChartTheme } from './plots.js';
+import { drawMark, drawPattern, drawHeat, drawFaceArrows, drawTrend, arrowColor, sizeCanvas, dotCss, cloudCss, setChartTheme } from './plots.js';
 import * as plots from './plots.js';
 import { drawFace } from './targets.js';
 import * as db from './store.js';
 
-const APP_VERSION = '1.5';
+const APP_VERSION = '1.6';
 const appEl = document.getElementById('app');
 const sheetEl = document.getElementById('sheet');
 
@@ -853,7 +853,7 @@ function runSuggest(auto = false) {
 // ---------- Patterns ----------
 SCREENS.patterns = {
   html() {
-    V.f ||= { range: 'all', group: 'all', dist: 'all', distPick: 20, flyers: false, mode: 'abs' };
+    V.f ||= { range: 'all', group: 'all', dist: 'all', distPick: 20, flyers: false, mode: 'abs', heat: 'dots' };
     V.f.dist ||= 'all';
     const F = V.f;
     const data = gather(F);
@@ -871,9 +871,12 @@ SCREENS.patterns = {
       ${data.pts.length ? `
       ${rule('Heat Map')}
       <section class="parchment">
+        <div class="center">${chips('f-heat', [['dots', 'Each arrow'], ['cloud', 'Heat cloud']], F.heat || 'dots')}</div>
         <div class="center"><canvas id="heat"></canvas></div>
-        <div class="legend"><span><i class="swatch" style="background:${dotCss()}"></i>One arrow</span>${F.flyers ? `<span><i class="swatch flyer"></i>Flyer</span>` : ''}</div>
-        <p class="muted small center">Every arrow placed against the spot it was aimed at. Darker patches are where arrows pile up. The cross is the center of all of them.${F.range === 'pins' ? ` Since ${fmtDay(lastPin.at)}.` : ''}</p>
+        ${F.heat === 'cloud'
+          ? `<div class="ramp"><span>Few arrows</span><i style="background:${cloudCss()}"></i><span>Many</span></div>${F.flyers ? `<div class="legend"><span><i class="swatch flyer"></i>Flyer</span></div>` : ''}`
+          : `<div class="legend"><span><i class="swatch" style="background:${dotCss()}"></i>One arrow</span>${F.flyers ? `<span><i class="swatch flyer"></i>Flyer</span>` : ''}</div>`}
+        <p class="muted small center">Every arrow placed against its nearest bullseye. ${F.heat === 'cloud' ? 'Crimson is where arrows pile up; light blue where they are few.' : 'Darker patches are where arrows pile up.'} The cross is the center of all of them.${F.range === 'pins' ? ` Since ${fmtDay(lastPin.at)}.` : ''}</p>
         ${statsBlock(sum)}
       </section>
       ${rule('Spot by Spot')}
@@ -904,7 +907,7 @@ SCREENS.patterns = {
     if (!data.pts.length) return;
     const w = Math.min(340, appEl.clientWidth - 70);
     const heatPts = F.flyers ? data.pts : data.pts.filter((p) => !p.flyer);
-    drawHeat(document.getElementById('heat'), heatPts, { size: w, units: units(), mode: F.mode, bias: summarize(data.pts).bias });
+    drawHeat(document.getElementById('heat'), heatPts, { size: w, units: units(), mode: F.mode, bias: summarize(data.pts).bias, style: F.heat || 'dots' });
     const mw = Math.floor((w - 12) / 2);
     for (const c of appEl.querySelectorAll('canvas[data-spot]')) {
       const p = data.pts.filter((q) => q.spot === c.dataset.spot);
@@ -1109,6 +1112,7 @@ const ACT = {
       case 'f-range': V.f.range = value; break;
       case 'f-group': V.f.group = value; break;
       case 'f-dist': V.f.dist = value; break;
+      case 'f-heat': V.f.heat = value; break;
       case 'f-mode': V.f.mode = value; break;
       case 'align-by': {
         if (value === W.align.by) return;

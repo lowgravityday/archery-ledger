@@ -264,25 +264,88 @@ export function drawPattern(canvas, pts, { size = 300, units = 'in', mode = 'abs
   return { R };
 }
 
-// Heat map: every hit as a dot.
-// Every arrow as its own small dot. Slightly see-through, so where arrows
-// pile up the dots darken, without the smoothing a cloud adds.
-export function drawHeat(canvas, pts, { size = 320, units = 'in', mode = 'abs', bias = null } = {}) {
+// Heat map, two ways:
+//  'dots'  every hit as its own small dot (slightly see-through, so piles darken);
+//  'cloud' a smoothed density, light blue where arrows are sparse through to
+//          deep crimson where they pile up.
+const CLOUD = [
+  [0.0, [150, 200, 255, 0]], [0.08, [150, 200, 255, 95]], [0.3, [80, 145, 235, 165]],
+  [0.52, [135, 85, 200, 195]], [0.76, [205, 40, 60, 220]], [1.0, [118, 0, 22, 245]],
+];
+function cloudAt(t) {
+  for (let i = 1; i < CLOUD.length; i++) {
+    if (t <= CLOUD[i][0]) {
+      const [t0, a] = CLOUD[i - 1], [t1, b] = CLOUD[i];
+      const f = (t - t0) / (t1 - t0);
+      return a.map((v, j) => Math.round(v + (b[j] - v) * f));
+    }
+  }
+  return CLOUD[CLOUD.length - 1][1];
+}
+export function cloudCss() {
+  const stops = CLOUD.slice(1).map(([t, [r, g, b, a]]) => `rgba(${r},${g},${b},${(a / 255).toFixed(2)}) ${Math.round(t * 100)}%`);
+  return `linear-gradient(90deg, ${stops.join(', ')})`;
+}
+
+export function drawHeat(canvas, pts, { size = 320, units = 'in', mode = 'abs', bias = null, style = 'dots' } = {}) {
   const ctx = sizeCanvas(canvas, size, size);
   const R = extentOf(pts, mode);
   const { c, k } = frame(ctx, size, R, { units, mode });
   if (!pts.length) return { R };
-  const [r, g, b] = T.heat[T.heat.length - 2][1];
-  const rad = Math.max(2, size * 0.0085);
-  for (const p of pts) {
-    const f = mode === 'rel' ? 1 / p.r : 1;
-    const x = c + p.dx * f * k, y = c - p.dy * f * k;
+  const at = (p) => { const f = mode === 'rel' ? 1 / p.r : 1; return [c + p.dx * f * k, c - p.dy * f * k]; };
+
+  if (style === 'cloud') {
+    const G = 120, cell = size / G;
+    const grid = new Float32Array(G * G);
+    const sigma = Math.max(size * 0.035, size * 0.11 * Math.pow(pts.length, -0.2));
+    const s2 = 2 * sigma * sigma, reach = Math.ceil((sigma * 3) / cell);
+    for (const p of pts) {
+      const [x, y] = at(p);
+      const gi = Math.floor(x / cell), gj = Math.floor(y / cell);
+      for (let j = gj - reach; j <= gj + reach; j++) {
+        if (j < 0 || j >= G) continue;
+        for (let i = gi - reach; i <= gi + reach; i++) {
+          if (i < 0 || i >= G) continue;
+          const dx = (i + 0.5) * cell - x, dy = (j + 0.5) * cell - y;
+          grid[j * G + i] += Math.exp(-(dx * dx + dy * dy) / s2);
+        }
+      }
+    }
+    let max = 0;
+    for (const v of grid) if (v > max) max = v;
+    const img = ctx.createImageData(G, G);
+    for (let i = 0; i < G * G; i++) {
+      const [r, g, b, a] = cloudAt(grid[i] / max);
+      img.data[i * 4] = r; img.data[i * 4 + 1] = g; img.data[i * 4 + 2] = b; img.data[i * 4 + 3] = a;
+    }
+    const tmp = document.createElement('canvas');
+    tmp.width = G; tmp.height = G;
+    tmp.getContext('2d').putImageData(img, 0, 0);
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(tmp, 0, 0, size, size);
+    // Cross hairs back on top of the color.
+    ctx.strokeStyle = T.reticle ? T.ruleStrong : 'rgba(42,29,18,0.35)';
+    ctx.lineWidth = 1;
     ctx.beginPath();
-    ctx.arc(x, y, rad, 0, Math.PI * 2);
-    if (p.flyer) {
+    ctx.moveTo(c, 8); ctx.lineTo(c, size - 8);
+    ctx.moveTo(8, c); ctx.lineTo(size - 8, c);
+    ctx.stroke();
+    // Flyers (when shown) as rings on top, so they aren't lost in the cloud.
+    for (const p of pts) {
+      if (!p.flyer) continue;
+      const [x, y] = at(p);
+      ctx.beginPath(); ctx.arc(x, y, Math.max(2, size * 0.0085), 0, Math.PI * 2);
       ctx.lineWidth = 1.4; ctx.strokeStyle = T.flyer; ctx.stroke();
-    } else {
-      ctx.fillStyle = `rgba(${r},${g},${b},0.6)`; ctx.fill();
+    }
+  } else {
+    const [r, g, b] = T.heat[T.heat.length - 2][1];
+    const rad = Math.max(2, size * 0.0085);
+    for (const p of pts) {
+      const [x, y] = at(p);
+      ctx.beginPath();
+      ctx.arc(x, y, rad, 0, Math.PI * 2);
+      if (p.flyer) { ctx.lineWidth = 1.4; ctx.strokeStyle = T.flyer; ctx.stroke(); }
+      else { ctx.fillStyle = `rgba(${r},${g},${b},0.6)`; ctx.fill(); }
     }
   }
   biasMark(ctx, c, k, bias, R, mode, pts[0]?.r || 1);
