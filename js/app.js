@@ -10,7 +10,7 @@ import * as plots from './plots.js';
 import { drawFace } from './targets.js';
 import * as db from './store.js';
 
-const APP_VERSION = '1.13';
+const APP_VERSION = '1.14';
 const appEl = document.getElementById('app');
 const sheetEl = document.getElementById('sheet');
 
@@ -44,7 +44,7 @@ const places = () => (D.settings.places ||= []);
 const altUnit = () => (D.settings.distUnit === 'm' ? 'm' : 'ft');
 const fmtAlt = (ft) => (ft == null ? '' : altUnit() === 'm' ? `${Math.round(ft * 0.3048).toLocaleString()} m` : `${Math.round(ft).toLocaleString()} ft`);
 const placeLabel = (p) => (p ? `${p.name}${p.alt != null ? ` · ${fmtAlt(p.alt)}` : ''}` : '');
-const sight = () => ({ pins: [20, 30, 40, 50, 60], radius: 32, mmClick: null, ...(D.settings.sight || {}) });
+const sight = () => ({ pins: [20, 30, 40, 50, 60], ...(D.settings.sight || {}) });
 
 // ---------- Themes ----------
 // The look can be switched in Settings; everything else stays the same.
@@ -318,6 +318,9 @@ function render() {
 
 function renderSheet() {
   if (!sheet) { sheetEl.innerHTML = ''; sheetEl.className = ''; return; }
+  // Already open: swap the contents only, so the sheet doesn't slide in again.
+  const open = sheetEl.querySelector('.sheet');
+  if (open && sheetEl.className === 'open') { open.innerHTML = SHEETS[sheet.name](sheet); return; }
   sheetEl.className = 'open';
   sheetEl.innerHTML = `<div class="sheet-back" data-act="close-sheet"></div><div class="sheet parchment" role="dialog">${SHEETS[sheet.name](sheet)}</div>`;
 }
@@ -1216,14 +1219,14 @@ function sightArrows(F, placeId) {
   }
   return byPin;
 }
-const fmtMove = (m) => `${m.dir[0].toUpperCase() + m.dir.slice(1)} ${m.mm < 0.1 ? '<0.1' : m.mm.toFixed(1)} mm${m.clicks ? ` <small>(≈${plural(m.clicks, 'click')})</small>` : ''}`;
+const fmtMove = (m, what = 'pin') => `Move ${what} ${m.dir}`;
 const vWord = (dy) => (dy < 0 ? 'low' : 'high');
 
 function sightSection(F) {
   const sg = sight();
   const u = units();
   const lastPin = D.pins[D.pins.length - 1];
-  const adv = sightAdvice(sightArrows(F), { radius: sg.radius, mmClick: sg.mmClick });
+  const adv = sightAdvice(sightArrows(F));
   if (!adv.pins.some((r) => r.n)) {
     return `${rule('Sight Check')}
       <section class="parchment"><p class="muted small">Shoot ends at your pin distances (${sg.pins.join(', ')} yd)${lastPin ? ` since you set pins on ${fmtShort(lastPin.at)}` : ''} and this shows how far to move each pin.</p></section>`;
@@ -1237,19 +1240,19 @@ function sightSection(F) {
     return `<tr><td><b>${r.d} yd</b></td><td>${where}<br><small class="muted">${plural(r.n, 'arrow')}</small></td><td>${move}</td></tr>`;
   }).join('');
   const w = adv.windage;
-  const wRow = `<tr class="wind"><td><b>Windage</b><br><small class="muted">whole sight</small></td><td>${w.at20 == null ? '–' : `${fmtLen(Math.abs(w.at20), u)} ${w.at20 < 0 ? 'left' : 'right'}`}<br><small class="muted">at 20 yd</small></td>
-    <td>${w.status === 'move' ? `<b class="mv">${fmtMove(w.move)}</b>` : w.status === 'on' ? '<span class="on">On. Leave it.</span>' : '<span class="muted">More arrows</span>'}</td></tr>`;
-  const moves = adv.pins.filter((r) => r.status === 'move').map((r) => `${r.d} yd pin ${r.move.dir} ${r.move.mm.toFixed(1)} mm`)
-    .concat(w.status === 'move' ? [`sight ${w.move.dir} ${w.move.mm.toFixed(1)} mm`] : []);
+  const wRow = `<tr class="wind"><td><b>Left / right</b><br><small class="muted">whole sight</small></td><td>${w.at20 == null ? '–' : `${fmtLen(Math.abs(w.at20), u)} ${w.at20 < 0 ? 'left' : 'right'}`}<br><small class="muted">at 20 yd</small></td>
+    <td>${w.status === 'move' ? `<b class="mv">${fmtMove(w.move, 'sight')}</b>` : w.status === 'on' ? '<span class="on">On. Leave it.</span>' : '<span class="muted">More arrows</span>'}</td></tr>`;
+  const moves = adv.pins.filter((r) => r.status === 'move').map((r) => `${r.d} yd pin ${r.move.dir}`)
+    .concat(w.status === 'move' ? [`sight ${w.move.dir}`] : []);
   const placeName = F.place && F.place !== 'all' ? (places().find((p) => p.id === F.place) || placesUsed().find((p) => p.id === F.place))?.name : null;
   const multi = !placeName && placesUsed().length > 1;
   return `${rule('Sight Check')}
     <section class="parchment sight">
-      <p class="muted small">${placeName ? `For <b>${esc(placeName)}</b>. ` : ''}${lastPin ? `Ends since you set pins on ${fmtShort(lastPin.at)}.` : 'All ends (no pin changes marked yet).'} Follow the arrow: move each pin toward where its arrows land.</p>
+      <p class="muted small">${placeName ? `For <b>${esc(placeName)}</b>. ` : ''}${lastPin ? `Ends since you set pins on ${fmtShort(lastPin.at)}.` : 'All ends (no pin changes marked yet).'} Follow the arrow: move each pin up or down toward where its arrows land, and the whole sight left or right when the group drifts to one side. Move a little, then shoot again.</p>
       ${multi ? `<p class="sight-hint">You shoot at more than one place. Pick a place above to sight in for it; altitude can change where arrows hit.</p>` : ''}
       <div class="table-wrap"><table class="sight-table"><thead><tr><th>Pin</th><th>Group sits</th><th>Move</th></tr></thead><tbody>${rows}${wRow}</tbody></table></div>
       ${moves.length ? `<button class="btn moss" data-act="sight-done" data-note="${esc(moves.join(', '))}">⚑ I made these moves</button>` : ''}
-      <p class="muted small">Moves assume ${sg.radius} in from your eye to the pins${sg.mmClick ? ` and ${sg.mmClick} mm per click` : ''}. Set your pins and sight in Settings.</p>
+      <p class="muted small">Set your pin distances in Settings.</p>
       ${altitudeCompare(F)}
     </section>`;
 }
@@ -1260,7 +1263,7 @@ function altitudeCompare(F) {
   if (used.length < 2) return '';
   const sg = sight();
   const u = units();
-  const per = used.map((p) => ({ p, adv: sightAdvice(sightArrows(F, p.id), { radius: sg.radius }) }));
+  const per = used.map((p) => ({ p, adv: sightAdvice(sightArrows(F, p.id)) }));
   const pinRows = sg.pins.map((d) => {
     const cells = per.map(({ adv }) => adv.pins.find((r) => r.d === d)).map((r) => (r && r.n >= 6 ? r : null));
     if (cells.filter(Boolean).length < 2) return '';
@@ -1333,9 +1336,6 @@ SCREENS.settings = {
       ${rule('Sight')}
       <section class="parchment form">
         <label class="field"><span>Pins (yards)</span><input type="text" inputmode="decimal" data-change="sight-pins" value="${sight().pins.join(', ')}"></label>
-        <label class="field"><span>Eye to pins (inches)</span><input type="number" inputmode="decimal" step="0.5" data-change="sight-radius" value="${sight().radius}">
-          <small class="muted">Measure from your eye to the pins at full draw (often 30–36 in). It turns a miss at the target into how far to move a pin.</small></label>
-        <label class="field"><span>Sight move per click (mm) <i>(optional)</i></span><input type="number" inputmode="decimal" step="0.05" data-change="sight-click" value="${sight().mmClick ?? ''}" placeholder="e.g. 0.25"></label>
       </section>
       ${rule('Backup')}
       <section class="parchment form">
@@ -1708,17 +1708,8 @@ const CHANGE = {
     D.settings.sight = { ...sight(), pins };
     saveSettings(); render();
   },
-  'sight-radius'(el) {
-    const v = +el.value;
-    if (!(v >= 15 && v <= 50)) { toast('Eye to pins is usually 30–36 inches.'); render(); return; }
-    D.settings.sight = { ...sight(), radius: v };
-    saveSettings();
-  },
-  'sight-click'(el) {
-    const v = el.value === '' ? null : +el.value;
-    D.settings.sight = { ...sight(), mmClick: v > 0 ? v : null };
-    saveSettings();
-  },
+
+
   async photo(el) {
     const file = el.files?.[0];
     el.value = '';
