@@ -473,3 +473,15 @@ body[data-screen=mark] #toast, body[data-screen=align] #toast { bottom: 150px; }
   -webkit-tap-highlight-color: transparent;
 }
 #app.full input, #app.full textarea { -webkit-user-select: text; user-select: text; }
+
+/* Distance filter: All + slider with fine-tune buttons. */
+.dist-filter { display: flex; flex-direction: column; align-items: center; gap: 6px; width: 100%; }
+.dist-row { display: flex; align-items: center; gap: 8px; width: 100%; max-width: 420px; }
+.dist-row.off input, .dist-row.off output { opacity: 0.5; }
+.dist-row input[type=range] { flex: 1; min-width: 0; accent-color: var(--gold); height: 32px; }
+.dist-row .step {
+  flex: none; width: 34px; height: 34px; border-radius: 50%;
+  font-size: 20px; line-height: 1; color: var(--gold-hi);
+  background: rgba(0, 0, 0, 0.25); border: 1px solid rgba(201, 162, 74, 0.45);
+}
+.dist-row output { flex: none; min-width: 58px; text-align: right; font-family: var(--body); font-weight: 600; color: var(--parch); }

@@ -10,7 +10,7 @@ import * as plots from './plots.js';
 import { drawFace } from './targets.js';
 import * as db from './store.js';
 
-const APP_VERSION = '1.4';
+const APP_VERSION = '1.5';
 const appEl = document.getElementById('app');
 const sheetEl = document.getElementById('sheet');
 
@@ -853,7 +853,7 @@ function runSuggest(auto = false) {
 // ---------- Patterns ----------
 SCREENS.patterns = {
   html() {
-    V.f ||= { range: 'all', group: 'all', dist: 'all', flyers: false, mode: 'abs' };
+    V.f ||= { range: 'all', group: 'all', dist: 'all', distPick: 20, flyers: false, mode: 'abs' };
     V.f.dist ||= 'all';
     const F = V.f;
     const data = gather(F);
@@ -863,7 +863,7 @@ SCREENS.patterns = {
     <main class="page">
       <section class="filters">
         ${chips('f-range', [['all', 'All time'], ['30', '30 days'], ['90', '90 days'], ...(lastPin ? [['pins', 'Since set pins']] : [])], F.range)}
-        ${chips('f-dist', [['all', 'All distances'], ...DISTANCES.map((d) => [String(d), `${d} ${D.settings.distUnit}`])], F.dist)}
+        ${distFilter(F)}
         ${chips('f-group', [['all', 'All spots'], ['outer', 'Corners'], ['center', 'Center']], F.group)}
         ${chips('f-mode', [['abs', 'Actual size'], ['rel', 'Relative to spot']], F.mode)}
         <label class="check"><input type="checkbox" data-change="f-flyers" ${F.flyers ? 'checked' : ''}> Show flyers on the map</label>
@@ -924,7 +924,32 @@ SCREENS.patterns = {
   },
 };
 
-const DISTANCES = [20, 30, 40, 50, 60];
+// Distance filter: All, or one distance from a slider (10 to 120, by 1).
+// The slider settles on the 5s (40, 45, 50…) when you're within a unit of
+// one; the − and + buttons step a single unit for anything in between.
+const DIST_MIN = 10, DIST_MAX = 120;
+function distFilter(F) {
+  const on = F.dist !== 'all';
+  const v = on ? +F.dist : (F.distPick || 20);
+  const u = D.settings.distUnit;
+  return `<div class="dist-filter">
+    ${chips('f-dist', [['all', 'All distances']], on ? '' : 'all')}
+    <div class="dist-row ${on ? '' : 'off'}" id="dist-row">
+      <button class="step" data-act="dist-step" data-d="-1" aria-label="One ${u} less">−</button>
+      <input type="range" min="${DIST_MIN}" max="${DIST_MAX}" step="1" value="${v}" list="dist-ticks"
+        aria-label="Distance" data-input="f-dist-slide" data-change="f-dist-set">
+      <button class="step" data-act="dist-step" data-d="1" aria-label="One ${u} more">+</button>
+      <output id="dist-val">${v} ${u}</output>
+    </div>
+    <datalist id="dist-ticks">${Array.from({ length: (DIST_MAX - DIST_MIN) / 5 + 1 }, (_, i) => `<option value="${DIST_MIN + i * 5}"></option>`).join('')}</datalist>
+  </div>`;
+}
+function setDistance(v) {
+  v = Math.max(DIST_MIN, Math.min(DIST_MAX, Math.round(v)));
+  V.f.dist = v;
+  V.f.distPick = v;
+  render();
+}
 
 // Does this session count as shot at distance d (in the chosen distance
 // unit)? Sessions logged in the other unit are converted; within 2 counts.
@@ -932,7 +957,7 @@ function atDistance(s, d) {
   if (!s.distance) return false;
   const want = D.settings.distUnit;
   const v = s.distUnit === want ? s.distance : want === 'm' ? s.distance * 0.9144 : s.distance / 0.9144;
-  return Math.abs(v - d) <= 2;
+  return Math.abs(v - d) < 0.5;
 }
 
 function gather(F) {
@@ -1250,6 +1275,10 @@ const ACT = {
     reassign();
     refreshMark();
   },
+  'dist-step'(el) {
+    const base = V.f.dist === 'all' ? (V.f.distPick || 20) : +V.f.dist;
+    setDistance(base + +el.dataset.d);
+  },
   'arrow-done'() { W.selected = null; refreshMark(); },
   undo() {
     const prev = W.undo?.pop();
@@ -1308,6 +1337,7 @@ const CHANGE = {
   },
   'te-style'(el) { V.draft.style = el.value; drawPreview(); },
   'f-flyers'(el) { V.f.flyers = el.checked; render(); },
+  'f-dist-set'(el) { setDistance(+el.value); },
   async import(el) {
     const file = el.files?.[0];
     el.value = '';
@@ -1331,6 +1361,14 @@ const CHANGE = {
 };
 
 const INPUT = {
+  // While dragging: settle on the 5s, and show the value without redrawing.
+  'f-dist-slide'(el) {
+    const v = +el.value, five = Math.round(v / 5) * 5;
+    if (v !== five && Math.abs(v - five) <= 1) el.value = five;
+    const out = document.getElementById('dist-val');
+    if (out) out.textContent = `${el.value} ${D.settings.distUnit}`;
+    document.getElementById('dist-row')?.classList.remove('off');
+  },
   'ns-distance': (el) => { V.ns.distance = el.value; },
   'ns-note': (el) => { V.ns.note = el.value; },
   'te-name': (el) => { V.draft.name = el.value; },
