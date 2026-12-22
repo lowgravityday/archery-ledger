@@ -22,11 +22,36 @@ CRIMSON = (142, 42, 34)
 
 CX, CY, R = 0.47, 0.55, 0.33
 TIP = (0.50, 0.52)
-NOCK = (0.86, 0.15)
+NOCK = (0.88, 0.13)
+VANE = (150, 36, 30)
+VANE_DARK = (98, 22, 18)
+VANE_LINE = (122, 28, 24)
+NOCK_COL = (238, 214, 140)
+
+SHAFT = 0.012          # half-width of the shaft
+VANE_H = 0.058         # how far each vane stands off the shaft
+VANE_FROM, VANE_TO = 0.64, 0.92   # where the vanes sit along the arrow (0 tip, 1 nock)
 
 
 def lerp(a, b, t):
     return tuple(a[i] + (b[i] - a[i]) * t for i in range(3))
+
+
+def vane_height(a):
+    """Side-on profile of one vane: a rounded front rising to full height."""
+    if a < 0.62:
+        return VANE_H * math.sqrt(a / 0.62)
+    return VANE_H
+
+
+def in_vane(a, h_off):
+    """a: 0..1 along the vane (front to back); h_off: distance out from the shaft."""
+    if a < 0 or h_off < 0:
+        return False
+    # The back edge is swept: the outer tip reaches further back than the root.
+    if a > 0.86 + 0.14 * min(h_off / VANE_H, 1):
+        return False
+    return h_off <= vane_height(min(a, 1))
 
 
 def arrow(u, v):
@@ -38,11 +63,32 @@ def arrow(u, v):
     perp = abs((u - ax) * dy - (v - ay) * dx) / length
     if t < 0 or t > 1.0:
         return None
-    if t > 0.70:
-        half = 0.065 * (t - 0.70) / 0.30 if t < 0.97 else 0.065
-        if perp < half and t < 0.985:
-            return CRIMSON if t < 0.93 else GOLD_HI
-    if perp < 0.014:
+    along = t * length
+
+    # Nock: a light cap with a notch cut into the end for the string.
+    if t > 0.955:
+        if t > 0.985 and perp < 0.006:
+            return None
+        if perp < SHAFT * 1.35:
+            return NOCK_COL
+        return None
+
+    # Two vanes, one each side of the shaft, with a hairline gap at the root.
+    span = VANE_TO - VANE_FROM
+    a = (t - VANE_FROM) / span
+    h_off = perp - SHAFT - 0.003
+    if in_vane(a, h_off):
+        e = 0.0045
+        edge = (not in_vane(a, h_off + e)) or (not in_vane(a - e / (span * length), h_off)) \
+            or (not in_vane(a + e / (span * length), h_off))
+        if edge:
+            return VANE_DARK
+        # Feather barbs: fine lines slanting back from the shaft.
+        if ((along - h_off * 1.4) / 0.011) % 1 < 0.28:
+            return VANE_LINE
+        return VANE
+
+    if perp < SHAFT:
         return WOOD
     return None
 
