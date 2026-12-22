@@ -10,7 +10,7 @@ import * as plots from './plots.js';
 import { drawFace } from './targets.js';
 import * as db from './store.js';
 
-const APP_VERSION = '1.10';
+const APP_VERSION = '1.11';
 const appEl = document.getElementById('app');
 const sheetEl = document.getElementById('sheet');
 
@@ -61,25 +61,25 @@ const COPY = {
   glass: {
     title: 'Archery Ledger', sub: 'Your shot patterns',
     openEyebrow: 'Session in progress', idleEyebrow: 'Ready when you are', idleTitle: 'Let’s shoot',
-    idleText: 'Start a session, then photograph each end of six arrows.',
+    idleText: 'Start a session, then photograph each end.',
     patternsGlyph: '◎', pinGlyph: '⌖', ornament: '', chronicle: 'History',
   },
   sherwood: {
     title: 'Archery Ledger', sub: 'Track your groups, end by end',
     openEyebrow: 'Session in progress', idleEyebrow: 'Ready to shoot', idleTitle: 'Start a session',
-    idleText: 'Shoot an end of six, then photograph your group.',
+    idleText: 'Shoot an end, then photograph your group.',
     patternsGlyph: '⚜', pinGlyph: '⚑', ornament: '❦', chronicle: 'History',
   },
   nightops: {
     title: 'Archery // Ledger', sub: 'Shot pattern analysis',
     openEyebrow: 'Session active', idleEyebrow: 'System ready', idleTitle: 'Range is hot',
-    idleText: 'Start a session, then capture each end of six arrows.',
+    idleText: 'Start a session, then capture each end.',
     patternsGlyph: '◎', pinGlyph: '⌖', ornament: '', chronicle: 'Log',
   },
   treestand: {
     title: 'Archery Ledger', sub: 'Field log · bowhunter edition',
     openEyebrow: 'In the stand', idleEyebrow: 'Season’s open', idleTitle: 'Draw, anchor, release',
-    idleText: 'Start a session, then shoot and photograph each end of six.',
+    idleText: 'Start a session, then shoot and photograph each end.',
     patternsGlyph: '◉', pinGlyph: '✛', ornament: '', chronicle: 'Field log',
   },
 };
@@ -430,7 +430,7 @@ function targetCard(t, selected, act) {
   return `<button class="target-card parchment ${selected ? 'on' : ''}" data-act="${act}" data-id="${t.id}">
     <canvas data-face="${t.id}"></canvas>
     <div><b>${esc(t.name)}</b><small>${FACE_TYPES[t.type].label}</small>
-    <small>${toUnits(f.width)} × ${toUnits(f.height)} ${units()} · ${plural(f.arrowsPerEnd, 'arrow')} an end</small></div>
+    <small>${toUnits(f.width)} × ${toUnits(f.height)} ${units()}</small></div>
   </button>`;
 }
 
@@ -486,12 +486,6 @@ SCREENS.targetEdit = {
           <select data-change="te-style">${Object.entries(STYLES).map(([k, s]) => `<option value="${k}" ${k === f.style ? 'selected' : ''}>${s.label}</option>`).join('')}</select>
         </label>
       </section>
-      ${rule('Arrows per end')}
-      <section class="parchment form">
-        <div class="quota"><span>Arrows in each end</span>
-          <span class="stepper"><button data-act="te-per-end" data-d="-1" aria-label="Fewer">−</button><b>${f.arrowsPerEnd}</b><button data-act="te-per-end" data-d="1" aria-label="More">+</button></span></div>
-        <p class="muted small">Each arrow is measured from the bullseye nearest to it.</p>
-      </section>
       <button class="btn gold big" data-act="te-save">Save target</button>
       ${!isNew && D.targets.length > 1 ? `<button class="btn danger" data-act="te-delete">Delete target</button>` : ''}
       <p class="muted small center">Changing a target doesn’t alter sessions already shot on it.</p>
@@ -541,7 +535,7 @@ SCREENS.session = {
         </div>
       </section>
       ${rule('Ends')}
-      ${rows.length ? rows.map((r) => r.p ? pinRow(r.p) : endRow(s, f, r.e, r.i)).join('') : `<p class="empty">No ends yet. Shoot six and photograph them.</p>`}
+      ${rows.length ? rows.map((r) => r.p ? pinRow(r.p) : endRow(s, f, r.e, r.i)).join('') : `<p class="empty">No ends yet. Shoot an end and photograph it.</p>`}
       ${arrows.length ? `
       ${rule('Group')}
       <section class="parchment">
@@ -856,7 +850,7 @@ function setEndDistance(v) {
 function showMarkCount() {
   const el = document.getElementById('mark-count');
   if (!el || !W) return;
-  el.textContent = `${W.arrows.length} of ${W.face.arrowsPerEnd}`;
+  el.textContent = plural(W.arrows.length, 'arrow');
   const ind = document.getElementById('autosave');
   if (!ind) return;
   const state = W.saving || W.dirty ? 'saving' : W.endId ? 'saved' : 'idle';
@@ -884,11 +878,14 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden' && W && W.dirty && document.body.dataset.screen === 'mark') persistEnd();
 });
 
+const MAX_SUGGEST = 24;
 function runSuggest(auto = false) {
   const f = W.face;
   const keep = W.arrows.filter((a) => !a.suggested);
-  const want = f.arrowsPerEnd - keep.length;
-  if (want <= 0) { if (!auto) toast('All the arrows are marked already.'); return; }
+  // No set number of arrows in an end: offer whatever looks like an arrow,
+  // up to a sensible cap.
+  const want = MAX_SUGGEST - keep.length;
+  if (want <= 0) return;
   const s = sessionById(W.sessionId);
   const avoid = s.ends.filter((e) => e.id !== W.endId).flatMap((e) => e.arrows);
   const found = suggestArrows(W.flat, W.ppi, f, want + keep.length, { avoid })
@@ -1211,16 +1208,6 @@ const ACT = {
   'pick-target': (el) => { V.ns.targetId = el.dataset.id; render(); },
   'new-target': (el) => go('targetEdit', { draft: { ...defaultTarget('five-corner'), name: 'Five-spot practice face' }, returnTo: el.dataset.return }),
   'edit-target': (el) => go('targetEdit', { draft: structuredClone(D.targets.find((t) => t.id === el.dataset.id)), returnTo: 'targets' }),
-  'te-per-end'(el) {
-    // Only the total matters now; the change goes on the last spot that has room.
-    const q = [...resolve(V.draft).quotas];
-    const total = q.reduce((a, b) => a + b, 0) + +el.dataset.d;
-    if (total < 1 || total > 24) return;
-    if (+el.dataset.d > 0) q[q.length - 1]++;
-    else { const i = q.findLastIndex((v) => v > 0); q[i]--; }
-    V.draft.quotas = q;
-    render();
-  },
   async 'te-save'() {
     const d = V.draft;
     d.name = d.name.trim() || FACE_TYPES[d.type].label;

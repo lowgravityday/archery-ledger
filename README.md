@@ -1,6 +1,6 @@
 # Archery Ledger
 
-An archery pattern book. Photograph each end of six arrows, and it shows
+An archery pattern book. Photograph each end, however many arrows you shoot, and it shows
 how far each arrow landed from the nearest bullseye. Patterns are shown
 per end, per session, and across every session as a heat map, with flags
 marking when you moved your sight pins.

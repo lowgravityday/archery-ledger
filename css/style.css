@@ -534,3 +534,14 @@ body[data-theme=glass] .banner-act small { color: var(--ink-soft); }
 .end-dist { display: flex; align-items: center; gap: 10px; font-size: 14px; color: var(--parch-2); }
 .end-dist > span { flex: none; }
 .end-dist .dist-row { max-width: none; }
+
+/* Marking header: equal side columns, so "End N" and the saved line are
+   centered on the screen whatever the arrow count's width. text-indent
+   balances the letter-spacing that trails the last letter. */
+.fbar:has(.ftitle) { display: grid; grid-template-columns: 1fr auto 1fr; }
+.fbar:has(.ftitle) > .icon { justify-self: start; }
+.fbar:has(.ftitle) > .count { justify-self: end; min-width: 0; white-space: nowrap; }
+.ftitle h2 { text-indent: 0.06em; }
+body[data-theme=glass] .ftitle h2 { text-indent: 0; }
+body[data-theme=nightops] .ftitle h2 { text-indent: 0.28em; }
+body[data-theme=treestand] .ftitle h2 { text-indent: 0.08em; }
