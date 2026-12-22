@@ -1,7 +1,7 @@
 import { FACE_TYPES, STYLES, CM, defaultTarget, resolve, uid } from './targets.js';
 import { homography, apply, isConvex } from './geometry.js';
 import { assignSpots } from './assign.js';
-import { offsets, summarize, fmtLen, fmtBias, fmtArrow, clock, progressRows, rolling, compareWindows } from './stats.js';
+import { offsets, summarize, fmtLen, fmtBias, fmtArrow, clock, progressRows, rolling, compareWindows, sightAdvice } from './stats.js';
 import { suggestArrows } from './detect.js';
 import { Stage } from './stage.js';
 import { loadImageFile, flattenTight, flatSize, toBlob, blobToCanvas, blobToDataURL, dataURLToBlob } from './photo.js';
@@ -10,7 +10,7 @@ import * as plots from './plots.js';
 import { drawFace } from './targets.js';
 import * as db from './store.js';
 
-const APP_VERSION = '1.12';
+const APP_VERSION = '1.13';
 const appEl = document.getElementById('app');
 const sheetEl = document.getElementById('sheet');
 
@@ -34,6 +34,17 @@ const faceOf = (s) => {
 };
 const sessionById = (id) => D.sessions.find((s) => s.id === id);
 const saveSettings = () => db.kvSet('settings', D.settings);
+
+// ---------- Places and the sight ----------
+// Places are where you shoot (name, altitude in feet, optional coordinates).
+// Each session keeps a copy of its place. The sight is your pin distances
+// (yards) and the eye-to-pin distance, used to turn a miss at the target
+// into how far to move a pin.
+const places = () => (D.settings.places ||= []);
+const altUnit = () => (D.settings.distUnit === 'm' ? 'm' : 'ft');
+const fmtAlt = (ft) => (ft == null ? '' : altUnit() === 'm' ? `${Math.round(ft * 0.3048).toLocaleString()} m` : `${Math.round(ft).toLocaleString()} ft`);
+const placeLabel = (p) => (p ? `${p.name}${p.alt != null ? ` · ${fmtAlt(p.alt)}` : ''}` : '');
+const sight = () => ({ pins: [20, 30, 40, 50, 60], radius: 32, mmClick: null, ...(D.settings.sight || {}) });
 
 // ---------- Themes ----------
 // The look can be switched in Settings; everything else stays the same.
@@ -389,7 +400,7 @@ function sessionRow(s) {
     <canvas data-pattern="${s.id}" width="66" height="66"></canvas>
     <div class="entry-body">
       <b>${fmtDay(s.startedAt)}</b>
-      <small>${esc(s.target.name)}${distLabel(s) ? ` · ${distLabel(s)}` : ''}</small>
+      <small>${esc(s.target.name)}${distLabel(s) ? ` · ${distLabel(s)}` : ''}${s.place ? ` · ${esc(s.place.name)}` : ''}</small>
       <small>${plural(s.ends.length, 'end')} · ${plural(arrows.length, 'arrow')}${sum.flyers ? ` · ${plural(sum.flyers, 'flyer')}` : ''}</small>
       ${sum.avgMiss != null ? `<small class="stat">Avg miss <b>${fmtLen(sum.avgMiss, units())}</b> · group sits ${fmtBias(sum.bias, units())}</small>` : ''}
     </div>
@@ -405,7 +416,8 @@ function pinRow(p) {
 // ----- New session -----
 SCREENS.newSession = {
   html() {
-    V.ns ||= { targetId: D.settings.lastTarget && D.targets.some((t) => t.id === D.settings.lastTarget) ? D.settings.lastTarget : D.targets[0].id, note: '' };
+    V.ns ||= { targetId: D.settings.lastTarget && D.targets.some((t) => t.id === D.settings.lastTarget) ? D.settings.lastTarget : D.targets[0].id, note: '',
+      placeId: places().some((p) => p.id === D.settings.lastPlace) ? D.settings.lastPlace : '' };
     const ns = V.ns;
     return `${banner('New Session', { back: { to: 'home' } })}
     <main class="page">
@@ -414,6 +426,12 @@ SCREENS.newSession = {
         ${D.targets.map((t) => targetCard(t, t.id === ns.targetId, 'pick-target')).join('')}
         <button class="btn plain" data-act="new-target" data-return="newSession">+ Add a target</button>
       </div>
+      ${rule('Where')}
+      <section class="parchment form">
+        <div class="place-pick">${chips('ns-place', [['', 'No place'], ...places().map((p) => [p.id, esc(placeLabel(p))])], ns.placeId || '')}</div>
+        <button class="btn plain" data-act="place-new" data-for="ns">+ Add a place</button>
+        <p class="muted small">Altitude changes how arrows fly. Sessions with a place can be compared and sighted in for that place.</p>
+      </section>
       ${rule('Note')}
       <section class="parchment form">
         <p class="muted small">You set the distance for each end as you mark it.</p>
@@ -528,6 +546,7 @@ SCREENS.session = {
     <main class="page">
       <section class="parchment hero">
         <p class="muted">${esc(s.target.name)}${distLabel(s) ? ` · ${distLabel(s)}` : ''}</p>
+        <button class="place-line" data-act="sess-place">${s.place ? `⛰ ${esc(placeLabel(s.place))}` : '⛰ Add where you shot'}</button>
         <label class="btn gold big">Photograph an end<input type="file" accept="image/*" capture="environment" data-change="photo" hidden></label>
         <div class="duo">
           <label class="btn moss">Choose a photo<input type="file" accept="image/*" data-change="photo" hidden></label>
@@ -904,7 +923,9 @@ SCREENS.patterns = {
   html() {
     V.f ||= { range: 'all', group: 'all', dist: 'all', distPick: 20, flyers: false, mode: 'abs', heat: 'dots' };
     V.f.dist ||= 'all';
+    V.f.place ||= 'all';
     const F = V.f;
+    const usedPlaces = placesUsed();
     const data = gather(F);
     const lastPin = D.pins[D.pins.length - 1];
     const sum = summarize(data.pts);
@@ -913,12 +934,14 @@ SCREENS.patterns = {
       <section class="filters">
         ${chips('f-range', [['all', 'All time'], ['30', '30 days'], ['90', '90 days'], ...(lastPin ? [['pins', 'Since set pins']] : [])], F.range)}
         ${distFilter(F)}
+        ${usedPlaces.length ? chips('f-place', [['all', 'All places'], ...usedPlaces.map((p) => [p.id, esc(p.name)])], F.place) : ''}
         ${chips('f-group', [['all', 'All spots'], ['outer', 'Corners'], ['center', 'Center']], F.group)}
         ${chips('f-mode', [['abs', 'Actual size'], ['rel', 'Relative to spot']], F.mode)}
         <label class="check"><input type="checkbox" data-change="f-flyers" ${F.flyers ? 'checked' : ''}> Show flyers on the map</label>
       </section>
       ${data.pts.length ? `
       ${progressSection(F)}
+      ${sightSection(F)}
       ${rule('Heat Map')}
       <section class="parchment">
         <div class="center">${chips('f-heat', [['dots', 'Each arrow'], ['cloud', 'Heat cloud']], F.heat || 'dots')}</div>
@@ -1045,6 +1068,7 @@ function gather(F) {
   const from = F.range === '30' ? now - 30 * 864e5 : F.range === '90' ? now - 90 * 864e5 : F.range === 'pins' && lastPin ? lastPin.at : 0;
   const pts = [], rows = [], spotLabels = {};
   for (const s of D.sessions) {
+    if (!inPlace(s, F)) continue;
     const f = faceOf(s);
     const sp = [];
     for (const e of s.ends) {
@@ -1081,6 +1105,7 @@ function gatherProgress(F) {
   const want = D.settings.distUnit;
   const sessions = [];
   for (const s of D.sessions) {
+    if (!inPlace(s, F)) continue;
     const f = faceOf(s);
     const ends = s.ends.filter((e) => e.at >= from && (!F.dist || F.dist === 'all' || atDistance(s, e, +F.dist)));
     const half = Math.ceil(ends.length / 2);
@@ -1152,6 +1177,101 @@ function progressSection(F) {
 }
 const aimDir = (b) => fmtBias(b, units()).replace(/^[\d.]+ (in|cm) ?/, '') || 'centered';
 
+// ---------- Places: helpers ----------
+function placeCopy(id) {
+  const p = places().find((x) => x.id === id);
+  return p ? { id: p.id, name: p.name, alt: p.alt ?? null, lat: p.lat ?? null, lon: p.lon ?? null } : null;
+}
+// Places that sessions were shot at (current names where the place still exists).
+function placesUsed() {
+  const seen = new Map();
+  for (const s of D.sessions) if (s.place && !seen.has(s.place.id)) seen.set(s.place.id, places().find((p) => p.id === s.place.id) || s.place);
+  return [...seen.values()];
+}
+const inPlace = (s, F) => !F.place || F.place === 'all' || s.place?.id === F.place;
+
+// ---------- Sight check ----------
+// For each pin: where the arrows shot at that pin's distance land, since
+// the last time pins were set. Uses the place and spot filters.
+const YD = (ed) => (ed.u === 'm' ? ed.d / 0.9144 : ed.d);
+function sightArrows(F, placeId) {
+  const sg = sight();
+  const lastPin = D.pins[D.pins.length - 1];
+  const from = lastPin ? lastPin.at : 0;
+  const byPin = Object.fromEntries(sg.pins.map((d) => [d, []]));
+  for (const s of D.sessions) {
+    if (placeId ? s.place?.id !== placeId : !inPlace(s, F)) continue;
+    const f = faceOf(s);
+    for (const e of s.ends) {
+      if (e.at < from) continue;
+      const ed = endDist(s, e);
+      if (!ed) continue;
+      const pin = sg.pins.find((d) => Math.abs(YD(ed) - d) <= 1);
+      if (pin == null) continue;
+      for (const o of offsets(f, e.arrows)) {
+        if (o.flyer || (F.group !== 'all' && o.group !== F.group)) continue;
+        byPin[pin].push({ dx: o.dx, dy: o.dy });
+      }
+    }
+  }
+  return byPin;
+}
+const fmtMove = (m) => `${m.dir[0].toUpperCase() + m.dir.slice(1)} ${m.mm < 0.1 ? '<0.1' : m.mm.toFixed(1)} mm${m.clicks ? ` <small>(≈${plural(m.clicks, 'click')})</small>` : ''}`;
+const vWord = (dy) => (dy < 0 ? 'low' : 'high');
+
+function sightSection(F) {
+  const sg = sight();
+  const u = units();
+  const lastPin = D.pins[D.pins.length - 1];
+  const adv = sightAdvice(sightArrows(F), { radius: sg.radius, mmClick: sg.mmClick });
+  if (!adv.pins.some((r) => r.n)) {
+    return `${rule('Sight Check')}
+      <section class="parchment"><p class="muted small">Shoot ends at your pin distances (${sg.pins.join(', ')} yd)${lastPin ? ` since you set pins on ${fmtShort(lastPin.at)}` : ''} and this shows how far to move each pin.</p></section>`;
+  }
+  const rows = adv.pins.map((r) => {
+    const where = r.n ? `${fmtLen(Math.abs(r.dy), u)} ${vWord(r.dy)}` : '–';
+    const move = r.status === 'move' ? `<b class="mv">${fmtMove(r.move)}</b>`
+      : r.status === 'on' ? '<span class="on">On. Leave it.</span>'
+      : r.status === 'few' ? `<span class="muted">${6 - r.n} more arrows</span>`
+      : '<span class="muted">No ends yet</span>';
+    return `<tr><td><b>${r.d} yd</b></td><td>${where}<br><small class="muted">${plural(r.n, 'arrow')}</small></td><td>${move}</td></tr>`;
+  }).join('');
+  const w = adv.windage;
+  const wRow = `<tr class="wind"><td><b>Windage</b><br><small class="muted">whole sight</small></td><td>${w.at20 == null ? '–' : `${fmtLen(Math.abs(w.at20), u)} ${w.at20 < 0 ? 'left' : 'right'}`}<br><small class="muted">at 20 yd</small></td>
+    <td>${w.status === 'move' ? `<b class="mv">${fmtMove(w.move)}</b>` : w.status === 'on' ? '<span class="on">On. Leave it.</span>' : '<span class="muted">More arrows</span>'}</td></tr>`;
+  const moves = adv.pins.filter((r) => r.status === 'move').map((r) => `${r.d} yd pin ${r.move.dir} ${r.move.mm.toFixed(1)} mm`)
+    .concat(w.status === 'move' ? [`sight ${w.move.dir} ${w.move.mm.toFixed(1)} mm`] : []);
+  const placeName = F.place && F.place !== 'all' ? (places().find((p) => p.id === F.place) || placesUsed().find((p) => p.id === F.place))?.name : null;
+  const multi = !placeName && placesUsed().length > 1;
+  return `${rule('Sight Check')}
+    <section class="parchment sight">
+      <p class="muted small">${placeName ? `For <b>${esc(placeName)}</b>. ` : ''}${lastPin ? `Ends since you set pins on ${fmtShort(lastPin.at)}.` : 'All ends (no pin changes marked yet).'} Follow the arrow: move each pin toward where its arrows land.</p>
+      ${multi ? `<p class="sight-hint">You shoot at more than one place. Pick a place above to sight in for it; altitude can change where arrows hit.</p>` : ''}
+      <div class="table-wrap"><table class="sight-table"><thead><tr><th>Pin</th><th>Group sits</th><th>Move</th></tr></thead><tbody>${rows}${wRow}</tbody></table></div>
+      ${moves.length ? `<button class="btn moss" data-act="sight-done" data-note="${esc(moves.join(', '))}">⚑ I made these moves</button>` : ''}
+      <p class="muted small">Moves assume ${sg.radius} in from your eye to the pins${sg.mmClick ? ` and ${sg.mmClick} mm per click` : ''}. Set your pins and sight in Settings.</p>
+      ${altitudeCompare(F)}
+    </section>`;
+}
+
+// Same pins, different places: how much higher or lower arrows hit.
+function altitudeCompare(F) {
+  const used = placesUsed();
+  if (used.length < 2) return '';
+  const sg = sight();
+  const u = units();
+  const per = used.map((p) => ({ p, adv: sightAdvice(sightArrows(F, p.id), { radius: sg.radius }) }));
+  const pinRows = sg.pins.map((d) => {
+    const cells = per.map(({ adv }) => adv.pins.find((r) => r.d === d)).map((r) => (r && r.n >= 6 ? r : null));
+    if (cells.filter(Boolean).length < 2) return '';
+    return `<tr><td><b>${d} yd</b></td>${cells.map((r) => `<td>${r ? `${r.dy >= 0 ? '+' : '−'}${fmtLen(Math.abs(r.dy), u)}` : '–'}</td>`).join('')}</tr>`;
+  }).join('');
+  return `<h4>Place by place</h4>
+    ${pinRows ? `<div class="table-wrap"><table class="sight-table"><thead><tr><th>Pin</th>${per.map(({ p }) => `<th>${esc(p.name)}${p.alt != null ? `<br><small>${fmtAlt(p.alt)}</small>` : ''}</th>`).join('')}</tr></thead><tbody>${pinRows}</tbody></table></div>
+    <p class="muted small">Where each pin’s group sits, high (+) or low (−). Thinner air up high means less drag, so arrows usually hit a little higher at long range. Sight in at the place you’ll hunt, or use the difference to know where to hold.</p>`
+    : `<p class="muted small">Shoot the same pins at ${used.map((p) => esc(p.name)).join(' and ')} (6+ arrows each, without moving pins between) to see how altitude shifts your arrows.</p>`}`;
+}
+
 function mountProgress(F, w) {
   const c = document.getElementById('trend-prog');
   if (!c) return;
@@ -1205,6 +1325,18 @@ SCREENS.settings = {
         <div class="field"><span>Line up photos by</span>${chips('align-default', [['paper', 'Paper corners'], ['spots', 'Corner spot centers']], st.alignBy)}
           <small class="muted">Spot centers work when the paper’s corners are curled, hidden or out of the frame.</small></div>
       </section>
+      ${rule('Places')}
+      <section class="parchment form">
+        ${places().length ? places().map((p) => `<button class="place-row" data-act="place-edit" data-id="${p.id}"><b>${esc(p.name)}</b><small>${p.alt != null ? fmtAlt(p.alt) : 'no altitude'}</small><span class="chev">›</span></button>`).join('') : '<p class="muted small">No places yet. Add the places you shoot, with their altitude.</p>'}
+        <button class="btn plain" data-act="place-new" data-for="settings">+ Add a place</button>
+      </section>
+      ${rule('Sight')}
+      <section class="parchment form">
+        <label class="field"><span>Pins (yards)</span><input type="text" inputmode="decimal" data-change="sight-pins" value="${sight().pins.join(', ')}"></label>
+        <label class="field"><span>Eye to pins (inches)</span><input type="number" inputmode="decimal" step="0.5" data-change="sight-radius" value="${sight().radius}">
+          <small class="muted">Measure from your eye to the pins at full draw (often 30–36 in). It turns a miss at the target into how far to move a pin.</small></label>
+        <label class="field"><span>Sight move per click (mm) <i>(optional)</i></span><input type="number" inputmode="decimal" step="0.05" data-change="sight-click" value="${sight().mmClick ?? ''}" placeholder="e.g. 0.25"></label>
+      </section>
       ${rule('Backup')}
       <section class="parchment form">
         <p class="muted small">Everything lives on this device only. Export a backup now and then.</p>
@@ -1227,6 +1359,24 @@ SCREENS.settings = {
 
 // ---------- Sheets ----------
 const SHEETS = {
+  place(sh) {
+    const d = sh.draft;
+    const altVal = d.alt == null ? '' : Math.round(altUnit() === 'm' ? d.alt * 0.3048 : d.alt);
+    return `<h3>⛰ ${sh.id ? 'Edit place' : 'New place'}</h3>
+      <label class="field"><span>Name</span><input type="text" id="pl-name" value="${esc(d.name)}" placeholder="Home, the club, elk camp…"></label>
+      <label class="field"><span>Altitude (${altUnit()})</span><input type="number" inputmode="numeric" id="pl-alt" value="${altVal}" placeholder="e.g. ${altUnit() === 'm' ? '2400' : '8000'}"></label>
+      <div class="frow"><button class="btn plain" data-act="pl-locate">📍 Use my location</button>
+        ${d.lat != null ? `<button class="btn plain" data-act="pl-elev">Look up altitude</button>` : ''}</div>
+      <p class="muted small">${sh.msg ? esc(sh.msg) : d.lat != null ? `Location saved (${d.lat.toFixed(3)}, ${d.lon.toFixed(3)}).` : 'Your phone’s GPS can fill in the altitude. If it can’t, “Look up altitude” asks open-meteo.com for the ground elevation at your location.'}</p>
+      <div class="frow">${sh.id ? '<button class="btn danger slim" data-act="pl-delete">Delete</button>' : '<button class="btn plain" data-act="close-sheet">Cancel</button>'}<span class="grow"></span><button class="btn gold" data-act="pl-save">Save</button></div>`;
+  },
+  sessPlace() {
+    const s = sessionById(V.id);
+    return `<h3>⛰ Where you shot</h3>
+      <div class="place-pick">${[['', 'No place'], ...places().map((p) => [p.id, esc(placeLabel(p))])].map(([id, label]) =>
+        `<button class="chip ${(s.place?.id || '') === id ? 'on' : ''}" data-act="sp-pick" data-id="${id}">${label}</button>`).join('')}</div>
+      <div class="frow"><button class="btn plain" data-act="place-new" data-for="session">+ Add a place</button><span class="grow"></span><button class="btn gold" data-act="close-sheet">Done</button></div>`;
+  },
   pin(sh) {
     const p = sh.id ? D.pins.find((x) => x.id === sh.id) : null;
     const t = p ? p.at : Date.now();
@@ -1256,6 +1406,72 @@ const ACT = {
   sheet: (el) => { sheet = { name: el.dataset.name }; renderSheet(); },
   'close-sheet': () => { sheet = null; renderSheet(); },
   'pin-sheet': () => { sheet = { name: 'pin' }; renderSheet(); },
+  'place-new': (el) => { sheet = { name: 'place', for: el.dataset.for, draft: { name: '', alt: null, lat: null, lon: null } }; renderSheet(); },
+  'place-edit': (el) => { const p = places().find((x) => x.id === el.dataset.id); sheet = { name: 'place', id: p.id, for: 'settings', draft: { ...p } }; renderSheet(); },
+  'pl-locate'() {
+    readPlaceForm();
+    if (!navigator.geolocation) { sheet.msg = 'This device can’t share its location.'; renderSheet(); return; }
+    sheet.msg = 'Finding you…'; renderSheet();
+    navigator.geolocation.getCurrentPosition((pos) => {
+      const c = pos.coords;
+      Object.assign(sheet.draft, { lat: c.latitude, lon: c.longitude });
+      if (c.altitude != null) sheet.draft.alt = c.altitude * 3.28084;
+      sheet.msg = c.altitude != null ? `Location and GPS altitude filled in (±${Math.round((c.altitudeAccuracy || 0) * 3.28084)} ft). Check it looks right.` : 'Location saved. Your phone didn’t give an altitude: tap “Look up altitude” or type it in.';
+      renderSheet();
+    }, (err) => { sheet.msg = err.code === 1 ? 'Location permission was turned down. Type the altitude in instead.' : 'Couldn’t get your location. Type the altitude in instead.'; renderSheet(); },
+    { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
+  },
+  async 'pl-elev'() {
+    readPlaceForm();
+    const d = sheet.draft;
+    sheet.msg = 'Looking up the altitude…'; renderSheet();
+    try {
+      const r = await fetch(`https://api.open-meteo.com/v1/elevation?latitude=${d.lat.toFixed(4)}&longitude=${d.lon.toFixed(4)}`);
+      const m = (await r.json()).elevation?.[0];
+      if (m == null) throw new Error('none');
+      d.alt = m * 3.28084;
+      sheet.msg = 'Ground elevation filled in from open-meteo.com.';
+    } catch { sheet.msg = 'Couldn’t look it up (no connection?). Type the altitude in instead.'; }
+    renderSheet();
+  },
+  async 'pl-save'() {
+    readPlaceForm();
+    const d = sheet.draft;
+    d.name = d.name.trim();
+    if (!d.name) { sheet.msg = 'Give the place a name.'; renderSheet(); return; }
+    const list = places();
+    let p = sheet.id && list.find((x) => x.id === sheet.id);
+    if (p) Object.assign(p, d); else { p = { ...d, id: uid() }; list.push(p); }
+    saveSettings();
+    // Sessions keep a copy of their place: bring those up to date.
+    for (const s of D.sessions) if (s.place?.id === p.id) { s.place = placeCopy(p.id); await db.put('sessions', s); }
+    if (sheet.for === 'ns') V.ns.placeId = p.id;
+    if (sheet.for === 'session') { const s = sessionById(V.id); s.place = placeCopy(p.id); await db.put('sessions', s); }
+    const back = sheet.for === 'session' ? { name: 'sessPlace' } : null;
+    sheet = back; renderSheet(); render();
+  },
+  'pl-delete'() {
+    if (!confirm('Delete this place? Sessions shot there keep their copy of it.')) return;
+    D.settings.places = places().filter((x) => x.id !== sheet.id);
+    saveSettings();
+    sheet = null; renderSheet(); render();
+  },
+  'sess-place': () => { sheet = { name: 'sessPlace' }; renderSheet(); },
+  async 'sp-pick'(el) {
+    const s = sessionById(V.id);
+    s.place = placeCopy(el.dataset.id);
+    D.settings.lastPlace = el.dataset.id || '';
+    saveSettings();
+    await db.put('sessions', s);
+    sheet = null; renderSheet(); render();
+  },
+  async 'sight-done'(el) {
+    const p = { id: uid(), at: Date.now(), note: el.dataset.note };
+    await db.put('pins', p);
+    D.pins.push(p);
+    render();
+    toast('Pin adjustment marked. Sight Check starts fresh from here.');
+  },
   async 'save-pin'() {
     const at = new Date(document.getElementById('pin-at').value).getTime() || Date.now();
     const note = document.getElementById('pin-note').value.trim();
@@ -1289,6 +1505,8 @@ const ACT = {
       case 'f-dist': V.f.dist = value; break;
       case 'f-heat': V.f.heat = value; break;
       case 'f-mode': V.f.mode = value; break;
+      case 'f-place': V.f.place = value; break;
+      case 'ns-place': V.ns.placeId = value; break;
       case 'align-by': {
         if (value === W.align.by) return;
         const H = isConvex(W.align.pts) ? alignH() : null;
@@ -1329,8 +1547,10 @@ const ACT = {
       id: uid(), startedAt: Date.now(), closedAt: null,
       target: structuredClone(t),
       note: ns.note, ends: [],
+      place: placeCopy(ns.placeId),
     };
     D.settings.lastTarget = t.id;
+    D.settings.lastPlace = ns.placeId || '';
     saveSettings();
     if (D.sessions.length && !D.sessions[D.sessions.length - 1].closedAt) {
       const prev = D.sessions[D.sessions.length - 1];
@@ -1482,6 +1702,23 @@ const ACT = {
 };
 
 const CHANGE = {
+  'sight-pins'(el) {
+    const pins = [...new Set(el.value.split(/[^\d.]+/).map(Number).filter((v) => v >= 5 && v <= 150))].sort((a, b) => a - b);
+    if (!pins.length) { toast('Type pin distances like 20, 30, 40.'); render(); return; }
+    D.settings.sight = { ...sight(), pins };
+    saveSettings(); render();
+  },
+  'sight-radius'(el) {
+    const v = +el.value;
+    if (!(v >= 15 && v <= 50)) { toast('Eye to pins is usually 30–36 inches.'); render(); return; }
+    D.settings.sight = { ...sight(), radius: v };
+    saveSettings();
+  },
+  'sight-click'(el) {
+    const v = el.value === '' ? null : +el.value;
+    D.settings.sight = { ...sight(), mmClick: v > 0 ? v : null };
+    saveSettings();
+  },
   async photo(el) {
     const file = el.files?.[0];
     el.value = '';
@@ -1551,6 +1788,13 @@ const INPUT = {
     await db.put('sessions', s);
   }, 500),
 };
+
+// Keep what's typed in the place sheet before it redraws.
+function readPlaceForm() {
+  const n = document.getElementById('pl-name'), a = document.getElementById('pl-alt');
+  if (n) sheet.draft.name = n.value;
+  if (a) sheet.draft.alt = a.value === '' ? null : (altUnit() === 'm' ? +a.value / 0.3048 : +a.value);
+}
 
 function debounce(fn, ms) {
   let t;

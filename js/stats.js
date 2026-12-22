@@ -152,3 +152,50 @@ export function compareWindows(rows, { maxWindow = 10, minSessions = 3, minArrow
   res.verdict = res.p < 0.05 ? (res.recent < res.earlier ? 'better' : 'worse') : 'steady';
   return res;
 }
+
+// ---------- Sight advice ----------
+// "Follow the arrow": move a pin toward where the arrows land. A miss of
+// m inches at D yards needs the pin moved m × R / D at the sight, where R
+// is the distance from your eye to the pin (similar triangles).
+// byPin: { [yards]: [{ dx, dy }] } in inches at the target, flyers left out.
+const mean = (v) => v.reduce((a, x) => a + x, 0) / v.length;
+const sem = (v) => {
+  if (v.length < 2) return Infinity;
+  const m = mean(v);
+  return Math.sqrt(v.reduce((a, x) => a + (x - m) ** 2, 0) / (v.length - 1) / v.length);
+};
+export const toSightMm = (inches, yards, radius) => (inches * radius) / (yards * 36) * 25.4;
+
+export function sightAdvice(byPin, { radius = 32, mmClick = null, minArrows = 6 } = {}) {
+  const clicks = (mm) => (mmClick > 0 ? Math.round(mm / mmClick) : null);
+  const pins = Object.keys(byPin).map(Number).sort((a, b) => a - b).map((d) => {
+    const pts = byPin[d] || [];
+    const row = { d, n: pts.length, status: 'none', dx: null, dy: null, move: null };
+    if (!pts.length) return row;
+    row.dy = mean(pts.map((p) => p.dy));
+    row.dx = mean(pts.map((p) => p.dx));
+    if (pts.length < minArrows) { row.status = 'few'; return row; }
+    // Only call it a real miss when it's clear of the noise and worth a move.
+    const thr = Math.max(2 * sem(pts.map((p) => p.dy)), 0.25 * (d / 20));
+    if (Math.abs(row.dy) < thr) { row.status = 'on'; return row; }
+    const mm = toSightMm(Math.abs(row.dy), d, radius);
+    row.status = 'move';
+    row.move = { dir: row.dy < 0 ? 'down' : 'up', mm, clicks: clicks(mm) };
+    return row;
+  });
+  // Windage moves the whole sight, so pool every pin as an angle.
+  const ang = Object.keys(byPin).flatMap((d) => (byPin[d] || []).map((p) => p.dx / (d * 36)));
+  const windage = { n: ang.length, status: 'none', at20: null, move: null };
+  if (ang.length) {
+    const a = mean(ang);
+    windage.at20 = a * 20 * 36;
+    if (ang.length < minArrows) windage.status = 'few';
+    else if (Math.abs(a) < Math.max(2 * sem(ang), 0.25 / (20 * 36))) windage.status = 'on';
+    else {
+      const mm = Math.abs(a) * radius * 25.4;
+      windage.status = 'move';
+      windage.move = { dir: a > 0 ? 'right' : 'left', mm, clicks: clicks(mm) };
+    }
+  }
+  return { pins, windage };
+}
