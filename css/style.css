@@ -461,3 +461,13 @@ body[data-screen=mark] #toast, body[data-screen=align] #toast { bottom: 150px; }
 .autosave[data-state=saved] { color: var(--gold-hi); }
 .autosave[data-state=saving] { opacity: 0.8; }
 .icon.back { font-size: 30px; line-height: 1; padding-bottom: 4px; }
+
+/* Photo screens: no text selection, long-press callout or tap flash while
+   holding or dragging an arrow. */
+#app.full, #app.full * {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+#app.full input, #app.full textarea { -webkit-user-select: text; user-select: text; }

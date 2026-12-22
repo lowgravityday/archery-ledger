@@ -21,6 +21,10 @@ export class Stage {
     this.ro.observe(host);
     const c = this.canvas;
     c.addEventListener('pointerdown', (e) => this.down(e));
+    // Holding a finger on the photo must never start text selection, the
+    // magnifier-callout or the long-press menu.
+    for (const ev of ['selectstart', 'contextmenu', 'dragstart']) host.addEventListener(ev, (e) => e.preventDefault());
+    c.addEventListener('touchstart', (e) => { if (e.cancelable) e.preventDefault(); }, { passive: false });
     c.addEventListener('pointermove', (e) => this.move(e));
     c.addEventListener('pointerup', (e) => this.up(e));
     c.addEventListener('pointercancel', (e) => this.up(e, true));

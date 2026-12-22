@@ -10,7 +10,7 @@ import * as plots from './plots.js';
 import { drawFace } from './targets.js';
 import * as db from './store.js';
 
-const APP_VERSION = '1.1';
+const APP_VERSION = '1.2';
 const appEl = document.getElementById('app');
 const sheetEl = document.getElementById('sheet');
 
