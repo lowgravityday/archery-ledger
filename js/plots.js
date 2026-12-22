@@ -70,8 +70,8 @@ export const THEMES = {
   },
 };
 
-export let T = THEMES.glass;
-export function setChartTheme(name) { T = THEMES[name] || THEMES.glass; }
+export let T = THEMES.sherwood;
+export function setChartTheme(name) { T = THEMES[name] || THEMES.sherwood; }
 
 // Each spot keeps one color everywhere (fixed order, never re-dealt).
 export const spotColor = (key) => T.spots[key] || '#888';

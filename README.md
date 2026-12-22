@@ -1,4 +1,4 @@
-# The Archery Ledger
+# Archery Ledger
 
 An archery pattern book. Photograph each end of six arrows, and it shows
 how far each arrow landed from the spot you aimed at. Patterns are shown
@@ -44,8 +44,8 @@ After the first visit it works offline. When you push changes, bump
 
 Settings → **Look** switches between four themes; everything else stays the same.
 
-- **Glass** (default): bright, clean and modern, with frosted bars and big bold numbers.
-- **Sherwood**: old forest, gilded parchment, medieval type.
+- **Sherwood** (default): old forest and gilded parchment, in plain archery language.
+- **Glass**: bright, clean and modern, with frosted bars and big bold numbers.
 - **Night Ops**: dark heads-up display, cyan readouts, scope-style plots, wireframe target.
 - **Treestand**: woodland camo, olive canvas cards, blaze orange, stenciled type.
 

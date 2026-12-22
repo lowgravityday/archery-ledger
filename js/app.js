@@ -19,7 +19,7 @@ const D = {
   sessions: [],
   pins: [],
   targets: [],
-  settings: { units: 'in', distUnit: 'yd', marking: 'auto', alignBy: 'paper', theme: 'glass' },
+  settings: { units: 'in', distUnit: 'yd', marking: 'auto', alignBy: 'paper', theme: 'sherwood' },
 };
 let V = { name: 'home' };   // the screen showing and its own state
 let W = null;               // the end being marked
@@ -37,13 +37,12 @@ const saveSettings = () => db.kvSet('settings', D.settings);
 
 // ---------- Themes ----------
 // The look can be switched in Settings; everything else stays the same.
-const THEME_NAMES = [['glass', 'Glass'], ['sherwood', 'Sherwood'], ['nightops', 'Night Ops'], ['treestand', 'Treestand']];
+const THEME_NAMES = [['sherwood', 'Sherwood'], ['glass', 'Glass'], ['nightops', 'Night Ops'], ['treestand', 'Treestand']];
 const th = () => plots.T; // current chart colors (live binding)
-// Glass is the default until a look is picked in Settings (themeChosen),
-// so it also applies to anyone whose settings were saved before it existed.
+// Sherwood is the default until a look is picked in Settings (themeChosen).
 const theme = () => {
   const t = D.settings.theme;
-  return D.settings.themeChosen && THEME_NAMES.some(([k]) => k === t) ? t : 'glass';
+  return D.settings.themeChosen && THEME_NAMES.some(([k]) => k === t) ? t : 'sherwood';
 };
 
 function applyTheme() {
@@ -66,10 +65,10 @@ const COPY = {
     patternsGlyph: '◎', pinGlyph: '⌖', ornament: '', chronicle: 'History',
   },
   sherwood: {
-    title: 'The Archery Ledger', sub: 'A pattern book for the bow',
-    openEyebrow: 'Session under way', idleEyebrow: 'Hail, archer', idleTitle: 'To the butts!',
-    idleText: 'Begin a session, then photograph each end of six arrows.',
-    patternsGlyph: '⚜', pinGlyph: '⚑', ornament: '❦', chronicle: 'The Chronicle',
+    title: 'Archery Ledger', sub: 'Track your groups, end by end',
+    openEyebrow: 'Session in progress', idleEyebrow: 'Ready to shoot', idleTitle: 'Start a session',
+    idleText: 'Shoot an end of six, then photograph your group.',
+    patternsGlyph: '⚜', pinGlyph: '⚑', ornament: '❦', chronicle: 'History',
   },
   nightops: {
     title: 'Archery // Ledger', sub: 'Shot pattern analysis',
@@ -230,12 +229,12 @@ SCREENS.home = {
           <h2>${fmtDay(open.startedAt)}</h2>
           <p class="muted">${esc(open.target.name)} · ${plural(open.ends.length, 'end')} · ${plural(sessionArrows(open).length, 'arrow')}</p>
           <button class="btn gold big" data-act="go" data-to="session" data-id="${open.id}">Return to the session</button>
-          <button class="btn plain" data-act="go" data-to="newSession">Begin a new session</button>`
+          <button class="btn plain" data-act="go" data-to="newSession">Start a new session</button>`
         : `
           <p class="eyebrow">${C.idleEyebrow}</p>
           <h2>${C.idleTitle}</h2>
           <p class="muted">${C.idleText}</p>
-          <button class="btn gold big" data-act="go" data-to="newSession">Begin a session</button>`}
+          <button class="btn gold big" data-act="go" data-to="newSession">Start a session</button>`}
       </section>
       <div class="tiles">
         <button class="tile" data-act="pin-sheet"><span class="glyph">${C.pinGlyph}</span><b>Pins set</b><small>Mark a sight adjustment</small></button>
@@ -243,7 +242,7 @@ SCREENS.home = {
       </div>
       ${rule(C.chronicle)}
       ${items.length ? `<div class="chronicle">${items.map((it) => it.s ? sessionRow(it.s) : pinRow(it.p)).join('')}</div>`
-        : `<p class="empty">No sessions yet. Your shooting will be written here.</p>`}
+        : `<p class="empty">No sessions yet. Each one you shoot shows up here.</p>`}
       <nav class="foot">
         <button data-act="go" data-to="targets">Targets</button>
         <span>⚜</span>
@@ -285,14 +284,14 @@ SCREENS.newSession = {
   html() {
     V.ns ||= { targetId: D.settings.lastTarget && D.targets.some((t) => t.id === D.settings.lastTarget) ? D.settings.lastTarget : D.targets[0].id, distance: D.settings.lastDistance || '', note: '' };
     const ns = V.ns;
-    return `${banner('Begin a Session', { back: { to: 'home' } })}
+    return `${banner('New Session', { back: { to: 'home' } })}
     <main class="page">
       ${rule('Choose the target')}
       <div class="target-list">
         ${D.targets.map((t) => targetCard(t, t.id === ns.targetId, 'pick-target')).join('')}
         <button class="btn plain" data-act="new-target" data-return="newSession">+ Add a target</button>
       </div>
-      ${rule('The range')}
+      ${rule('Distance')}
       <section class="parchment form">
         <label class="field"><span>Distance</span>
           <span class="inrow"><input type="number" inputmode="decimal" min="0" data-input="ns-distance" value="${esc(ns.distance)}" placeholder="e.g. 20">
@@ -300,7 +299,7 @@ SCREENS.newSession = {
         </label>
         <label class="field"><span>Note <i>(optional)</i></span><input type="text" data-input="ns-note" value="${esc(ns.note)}" placeholder="Bow, weather, how you feel…"></label>
       </section>
-      <button class="btn gold big" data-act="start-session">Begin</button>
+      <button class="btn gold big" data-act="start-session">Start session</button>
     </main>`;
   },
   mount: mountFaces,
@@ -333,7 +332,7 @@ function chips(name, opts, value) {
 // ----- Targets -----
 SCREENS.targets = {
   html() {
-    return `${banner('The Targets', { back: { to: 'home' } })}
+    return `${banner('Targets', { back: { to: 'home' } })}
     <main class="page">
       <p class="lede">The faces you shoot at. Sizes matter: they turn the photo into true distances.</p>
       <div class="target-list">${D.targets.map((t) => targetCard(t, false, 'edit-target')).join('')}</div>
@@ -349,7 +348,7 @@ SCREENS.targetEdit = {
     const type = FACE_TYPES[d.type];
     const f = resolve(d);
     const isNew = !D.targets.some((t) => t.id === d.id);
-    return `${banner(isNew ? 'A New Target' : 'Edit Target', { back: { to: V.returnTo || 'targets' } })}
+    return `${banner(isNew ? 'New Target' : 'Edit Target', { back: { to: V.returnTo || 'targets' } })}
     <main class="page">
       <section class="parchment form">
         <label class="field"><span>Layout</span>
@@ -411,7 +410,7 @@ SCREENS.session = {
     const end = s.closedAt || Math.max(Date.now(), ...s.ends.map((e) => e.at));
     const pins = D.pins.filter((p) => p.at >= s.startedAt && p.at <= end);
     const rows = [...s.ends.map((e, i) => ({ t: e.at, e, i })), ...pins.map((p) => ({ t: p.at, p }))].sort((a, b) => a.t - b.t);
-    return `${banner('The Session', { back: { to: 'home' }, sub: fmtDay(s.startedAt) })}
+    return `${banner('Session', { back: { to: 'home' }, sub: fmtDay(s.startedAt) })}
     <main class="page">
       <section class="parchment hero">
         <p class="muted">${esc(s.target.name)}${s.distance ? ` · ${s.distance} ${s.distUnit}` : ''}</p>
@@ -421,11 +420,11 @@ SCREENS.session = {
           <button class="btn moss" data-act="mark-blank">Mark by hand</button>
         </div>
       </section>
-      ${rule('The Ends')}
+      ${rule('Ends')}
       ${rows.length ? rows.map((r) => r.p ? pinRow(r.p) : endRow(s, f, r.e, r.i)).join('') : `<p class="empty">No ends yet. Shoot six and photograph them.</p>`}
       <button class="btn plain" data-act="pin-sheet">⚑ Pins set</button>
       ${arrows.length ? `
-      ${rule('The Pattern')}
+      ${rule('Group')}
       <section class="parchment">
         <div class="center">${chips('sess-mode', [['abs', 'Actual size'], ['rel', 'Relative to spot']], V.mode)}</div>
         <div class="plots">
@@ -737,7 +736,7 @@ SCREENS.patterns = {
     const data = gather(F);
     const lastPin = D.pins[D.pins.length - 1];
     const sum = summarize(data.pts);
-    return `${banner('The Patterns', { back: { to: 'home' } })}
+    return `${banner('Patterns', { back: { to: 'home' } })}
     <main class="page">
       <section class="filters">
         ${chips('f-range', [['all', 'All time'], ['30', '30 days'], ['90', '90 days'], ...(lastPin ? [['pins', 'Since pins set']] : [])], F.range)}
@@ -747,7 +746,7 @@ SCREENS.patterns = {
         <label class="check"><input type="checkbox" data-change="f-flyers" ${F.flyers ? 'checked' : ''}> Show flyers on the map</label>
       </section>
       ${data.pts.length ? `
-      ${rule('The Heat Map')}
+      ${rule('Heat Map')}
       <section class="parchment">
         <div class="center"><canvas id="heat"></canvas></div>
         <div class="ramp"><span>Fewer arrows</span><i style="background:${heatCss()}"></i><span>More</span></div>
@@ -770,7 +769,7 @@ SCREENS.patterns = {
         <figure class="trend"><canvas id="trend-drift"></canvas><div class="tip" hidden></div></figure>
         <p class="muted small">Zero means centered on the aim point. Watch these jump after a pin change.</p>
       </section>` : ''}
-      ` : `<p class="empty">${D.sessions.some((x) => x.ends.length) ? 'No arrows match these filters.' : 'No arrows here yet. Shoot an end and your patterns will gather.'}</p>`}
+      ` : `<p class="empty">${D.sessions.some((x) => x.ends.length) ? 'No arrows match these filters.' : 'No arrows here yet. Shoot an end to see your patterns.'}</p>`}
       ${rule('Pin Adjustments')}
       <div class="chronicle">${D.pins.length ? [...D.pins].reverse().map(pinRow).join('') : '<p class="empty">None marked yet.</p>'}</div>
       <button class="btn moss" data-act="pin-sheet">⚑ Mark pins set</button>
@@ -883,7 +882,7 @@ SCREENS.settings = {
         <div class="field"><span>Line up photos by</span>${chips('align-default', [['paper', 'Paper corners'], ['spots', 'Corner spot centers']], st.alignBy)}
           <small class="muted">Spot centers work when the paper’s corners are curled, hidden or out of the frame.</small></div>
       </section>
-      ${rule('Safekeeping')}
+      ${rule('Backup')}
       <section class="parchment form">
         <p class="muted small">Everything lives on this device only. Export a backup now and then.</p>
         <label class="check"><input type="checkbox" id="exp-photos" checked> Include photos (much larger file)</label>
@@ -892,7 +891,7 @@ SCREENS.settings = {
         <p class="muted small" id="usage"></p>
       </section>
       <button class="btn danger" data-act="erase">Erase everything</button>
-      <p class="muted small center">The Archery Ledger ${APP_VERSION}</p>
+      <p class="muted small center">Archery Ledger ${APP_VERSION}</p>
     </main>`;
   },
   async mount() {
@@ -921,7 +920,7 @@ const SHEETS = {
         <li>Even light helps the auto-suggest. Harsh shadows from the shafts can confuse it.</li>
         <li>If the paper’s corners are curled or hidden, line up by the corner spot centers instead.</li>
       </ul>
-      <button class="btn gold" data-act="close-sheet">Understood</button>`;
+      <button class="btn gold" data-act="close-sheet">Got it</button>`;
   },
 };
 
@@ -1029,7 +1028,7 @@ const ACT = {
     s.closedAt = Date.now();
     await db.put('sessions', s);
     go('home');
-    toast('Session finished. Well shot.');
+    toast('Session finished. Nice shooting.');
   },
   async 'del-session'() {
     const s = sessionById(V.id);
@@ -1267,7 +1266,7 @@ function shrink(canvas, max) {
 
 async function exportBackup() {
   const withPhotos = document.getElementById('exp-photos')?.checked;
-  toast('Gathering your ledger…');
+  toast('Preparing your backup…');
   const photos = {};
   if (withPhotos) {
     for (const p of await db.getAll('photos')) {
