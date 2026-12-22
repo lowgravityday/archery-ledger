@@ -12,7 +12,7 @@ import * as db from './store.js';
 import * as terrain from './terrain.js';
 import { pinShift, levelDistance } from './ballistics.js';
 
-const APP_VERSION = '1.18';
+const APP_VERSION = '1.19';
 const appEl = document.getElementById('app');
 const sheetEl = document.getElementById('sheet');
 
@@ -46,7 +46,17 @@ const places = () => (D.settings.places ||= []);
 const altUnit = () => (D.settings.distUnit === 'm' ? 'm' : 'ft');
 const fmtAlt = (ft) => (ft == null ? '' : altUnit() === 'm' ? `${Math.round(ft * 0.3048).toLocaleString()} m` : `${Math.round(ft).toLocaleString()} ft`);
 const placeLabel = (p) => (p ? `${p.name}${p.alt != null ? ` · ${fmtAlt(p.alt)}` : ''}` : '');
-const sight = () => ({ pins: [20, 30, 40, 50, 60], fps: null, grains: null, point: 'field', ref: null, ...(D.settings.sight || {}) });
+const sight = () => ({ pins: [20, 30, 40, 50, 60], fps: null, grains: null, point: 'field', ref: null, type: 'multi', ...(D.settings.sight || {}) });
+const singlePin = () => sight().type === 'single';
+// Wording that follows the kind of sight: several fixed pins, or one pin on
+// a slider with a yardage tape.
+const sw = () => (singlePin()
+  ? { flag: 'Set sight', since: 'Since sight set', sinceYou: 'since you set your sight', setOn: 'sight set', change: 'sight change',
+      adjust: 'Sight adjustment', list: 'Sight Adjustments', unit: 'Distance', help: 'Mark when you move your sight or adjust its yardage tape.',
+      notePh: 'e.g. 40 yd mark down a little, sight left one click', toast: 'Sight adjustment' }
+  : { flag: 'Set pins', since: 'Since set pins', sinceYou: 'since you set pins', setOn: 'pins set', change: 'pin change',
+      adjust: 'Pin adjustment', list: 'Pin Adjustments', unit: 'Pin', help: 'Mark when you move your sight pins.',
+      notePh: 'e.g. 20 yd pin up two clicks, left one', toast: 'Pin adjustment' });
 const setSight = (patch) => { D.settings.sight = { ...sight(), ...patch }; saveSettings(); };
 
 // ---------- Themes ----------
@@ -358,9 +368,9 @@ SCREENS.home = {
           <button class="btn gold big" data-act="go" data-to="newSession">Start a session</button>`}
       </section>
       <div class="tiles">
-        <button class="tile" data-act="pin-sheet"><span class="glyph">${C.pinGlyph}</span><b>Set pins</b><small>Mark a sight adjustment</small></button>
+        <button class="tile" data-act="pin-sheet"><span class="glyph">${C.pinGlyph}</span><b>${sw().flag}</b><small>Mark a sight adjustment</small></button>
         <button class="tile" data-act="go" data-to="patterns"><span class="glyph">${C.patternsGlyph}</span><b>Patterns</b><small>Heat map and trends</small></button>
-        <button class="tile wide" data-act="angle-sheet"><span class="glyph">◿</span><span><b>Shot angle</b><small>Uphill or downhill: which pin to use</small></span></button>
+        <button class="tile wide" data-act="angle-sheet"><span class="glyph">◿</span><span><b>Shot angle</b><small>Uphill or downhill: ${singlePin() ? 'what yardage to set' : 'which pin to use'}</small></span></button>
       </div>
       ${rule(C.chronicle)}
       ${items.length ? `<p class="empty list-order">Newest first</p><div class="chronicle">${items.map((it) => it.s ? sessionRow(it.s) : pinRow(it.p)).join('')}</div>`
@@ -419,7 +429,7 @@ function sessionRow(s) {
 }
 
 function pinRow(p) {
-  return `<div class="pin-row" data-pin="${p.id}" title="Hold to edit"><span class="flag">⚑</span><div><b>Set pins</b> · ${fmtDay(p.at)}, ${fmtTime(p.at)}${p.note ? `<br><i>${esc(p.note)}</i>` : ''}</div>
+  return `<div class="pin-row" data-pin="${p.id}" title="Hold to edit"><span class="flag">⚑</span><div><b>${sw().flag}</b> · ${fmtDay(p.at)}, ${fmtTime(p.at)}${p.note ? `<br><i>${esc(p.note)}</i>` : ''}</div>
     <button class="x" data-act="del-pin" data-id="${p.id}" aria-label="Delete pin mark">✕</button></div>`;
 }
 
@@ -551,7 +561,7 @@ SCREENS.session = {
     const end = s.closedAt || Math.max(Date.now(), ...s.ends.map((e) => e.at));
     const pins = D.pins.filter((p) => p.at >= s.startedAt && p.at <= end);
     const rows = [...s.ends.map((e, i) => ({ t: e.at, e, i })), ...pins.map((p) => ({ t: p.at, p }))].sort((a, b) => b.t - a.t);
-    const pinBtn = `<button class="banner-act" data-act="pin-sheet" aria-label="Set pins"><span class="glyph">${copy().pinGlyph}</span><small>Set pins</small></button>`;
+    const pinBtn = `<button class="banner-act" data-act="pin-sheet" aria-label="${sw().flag}"><span class="glyph">${copy().pinGlyph}</span><small>${sw().flag}</small></button>`;
     return `${banner('Session', { back: { to: 'home' }, sub: fmtDay(s.startedAt), action: pinBtn })}
     <main class="page">
       <section class="parchment hero">
@@ -1024,7 +1034,7 @@ SCREENS.patterns = {
     return `${banner('Patterns', { back: { to: 'home' } })}
     <main class="page">
       <section class="filters">
-        ${chips('f-range', [['all', 'All time'], ['30', '30 days'], ['90', '90 days'], ...(lastPin ? [['pins', 'Since set pins']] : [])], F.range)}
+        ${chips('f-range', [['all', 'All time'], ['30', '30 days'], ['90', '90 days'], ...(lastPin ? [['pins', sw().since]] : [])], F.range)}
         ${distFilter(F)}
         ${usedPlaces.length ? chips('f-place', [['all', 'All places'], ...usedPlaces.map((p) => [p.id, esc(p.name)])], F.place) : ''}
         ${chips('f-group', [['all', 'All spots'], ['outer', 'Corners'], ['center', 'Center']], F.group)}
@@ -1049,18 +1059,18 @@ SCREENS.patterns = {
       ${rule('Session by Session')}
       <section class="parchment">
         <h4>Miss and spread</h4>
-        <div class="legend"><span><i class="line" style="background:${th().series.miss}"></i>Average miss</span><span><i class="line dash" style="color:${th().series.spread}"></i>Spread</span><span><i class="flagkey">⚑</i>Set pins</span></div>
+        <div class="legend"><span><i class="line" style="background:${th().series.miss}"></i>Average miss</span><span><i class="line dash" style="color:${th().series.spread}"></i>Spread</span><span><i class="flagkey">⚑</i>${sw().flag}</span></div>
         <figure class="trend"><canvas id="trend-miss"></canvas><div class="tip" hidden></div></figure>
         <p class="muted small">Lower is better for both. When the spread is small but the miss stays large, the arrows are landing together in the wrong place: time to move the sight.</p>
         <h4>Where your arrows center</h4>
         <div class="legend"><span><i class="line" style="background:${th().series.lr}"></i>Right (+) / left (−)</span><span><i class="line dash" style="color:${th().series.hl}"></i>High (+) / low (−)</span></div>
         <figure class="trend"><canvas id="trend-drift"></canvas><div class="tip" hidden></div></figure>
-        <p class="muted small">Zero means centered on the aim point. Watch these jump after a pin change.</p>
+        <p class="muted small">Zero means centered on the aim point. Watch these jump after a ${sw().change}.</p>
       </section>` : ''}
       ` : `<p class="empty">${D.sessions.some((x) => x.ends.length) ? 'No arrows match these filters.' : 'No arrows here yet. Shoot a group to see your patterns.'}</p>`}
-      ${rule('Pin Adjustments')}
+      ${rule(sw().list)}
       <div class="chronicle">${D.pins.length ? [...D.pins].reverse().map(pinRow).join('') : '<p class="empty">None marked yet.</p>'}</div>
-      <button class="btn moss" data-act="pin-sheet">⚑ Set pins</button>
+      <button class="btn moss" data-act="pin-sheet">⚑ ${sw().flag}</button>
     </main>`;
   },
   mount() {
@@ -1250,11 +1260,11 @@ function progressSection(F) {
         <div class="prog-tile"><span class="pt-label">Precision</span><b>${fmtLen(precNow, u)}</b>${delta}
           <small>Spread at ${PROG_REF} ${du}, ${cmp.k >= 3 ? `last ${plural(cmp.k, 'session')}` : 'recent average'}</small></div>
         <div class="prog-tile"><span class="pt-label">Accuracy</span><b>${fmtLen(bias.d, u)}</b><span class="delta">${esc(aimDir(bias))}</span>
-          <small>Center of your arrows from the bullseye at ${PROG_REF} ${du}, ${lastPin && since.length ? `since pins set ${fmtShort(lastPin.at)}` : 'all sessions'}</small></div>
+          <small>Center of your arrows from the bullseye at ${PROG_REF} ${du}, ${lastPin && since.length ? `since ${sw().setOn} ${fmtShort(lastPin.at)}` : 'all sessions'}</small></div>
       </div>
       <div class="verdict v-${cmp.verdict}"><b>${vTitle}</b>${vText ? `<span>${vText}</span>` : ''}</div>
       <h4>Spread over time</h4>
-      <div class="legend"><span><i class="line" style="background:${th().series.spread}"></i>5-session average</span><span><i class="swatch" style="background:${th().series.miss}"></i>Each session</span><span><i class="flagkey">⚑</i>Set pins</span></div>
+      <div class="legend"><span><i class="line" style="background:${th().series.spread}"></i>5-session average</span><span><i class="swatch" style="background:${th().series.miss}"></i>Each session</span><span><i class="flagkey">⚑</i>${sw().flag}</span></div>
       <figure class="trend"><canvas id="trend-prog"></canvas><div class="tip" hidden></div></figure>
       <dl class="stats">
         <div><dt>Best session</dt><dd>${best ? `${fmtLen(best.prec, u)} <small>${fmtShort(best.t)}</small>` : '–'}</dd></div>
@@ -1262,7 +1272,7 @@ function progressSection(F) {
         <div><dt>Flyers</dt><dd>${flyT ? `${Math.round((flyN / flyT) * 100)}%` : '–'} <small>of arrows</small></dd></div>
         <div><dt>Later groups</dt><dd>${fade == null ? '–' : Math.abs(fade) < 0.05 ? 'holding steady' : `${pct(fade)} ${fade > 0 ? 'wider' : 'tighter'}`} <small>vs early groups</small></dd></div>
       </dl>
-      <p class="muted small">Precision is the skill number: your spread, or how tightly your arrows land together. Accuracy is mostly sight setup, so it resets when you move your pins. Every arrow is scaled to ${PROG_REF} ${du} so different distances compare fairly; flyers are left out.</p>
+      <p class="muted small">Precision is the skill number: your spread, or how tightly your arrows land together. Accuracy is mostly sight setup, so it resets when you move your sight. Every arrow is scaled to ${PROG_REF} ${du} so different distances compare fairly; flyers are left out.</p>
     </section>`;
 }
 const aimDir = (b) => fmtBias(b, units()).replace(/^[\d.]+ (in|cm) ?/, '') || 'centered';
@@ -1397,11 +1407,11 @@ function sightSection(F) {
   const adv = sightAdvice(sightArrows(F));
   if (!adv.pins.some((r) => r.n)) {
     return `${rule('Sight Check')}
-      <section class="parchment sight"><p class="muted small">Shoot groups at your pin distances (${sg.pins.join(', ')} yd)${lastPin ? ` since you set pins on ${fmtShort(lastPin.at)}` : ''} and this shows which way to move each pin.</p>${altitudeCompare(F)}</section>`;
+      <section class="parchment sight"><p class="muted small">Shoot groups at ${singlePin() ? 'the distances you shoot' : 'your pin distances'} (${sg.pins.join(', ')} yd)${lastPin ? ` ${sw().sinceYou} on ${fmtShort(lastPin.at)}` : ''} and this shows which way to move ${singlePin() ? 'each yardage mark' : 'each pin'}.</p>${altitudeCompare(F)}</section>`;
   }
   const rows = adv.pins.map((r) => {
     const where = r.n ? `${fmtLen(Math.abs(r.dy), u)} ${vWord(r.dy)}` : '–';
-    const move = r.status === 'move' ? `<b class="mv">${fmtMove(r.move)}</b>`
+    const move = r.status === 'move' ? `<b class="mv">${singlePin() ? `Move the ${r.d} yd mark ${r.move.dir}` : fmtMove(r.move)}</b>`
       : r.status === 'on' ? '<span class="on">On. Leave it.</span>'
       : r.status === 'few' ? `<span class="muted">${6 - r.n} more arrows</span>`
       : '<span class="muted">No groups yet</span>';
@@ -1410,17 +1420,17 @@ function sightSection(F) {
   const w = adv.windage;
   const wRow = `<tr class="wind"><td><b>Left / right</b><br><small class="muted">whole sight</small></td><td>${w.at20 == null ? '–' : `${fmtLen(Math.abs(w.at20), u)} ${w.at20 < 0 ? 'left' : 'right'}`}<br><small class="muted">at 20 yd</small></td>
     <td>${w.status === 'move' ? `<b class="mv">${fmtMove(w.move, 'sight')}</b>` : w.status === 'on' ? '<span class="on">On. Leave it.</span>' : '<span class="muted">More arrows</span>'}</td></tr>`;
-  const moves = adv.pins.filter((r) => r.status === 'move').map((r) => `${r.d} yd pin ${r.move.dir}`)
+  const moves = adv.pins.filter((r) => r.status === 'move').map((r) => `${r.d} yd ${singlePin() ? 'mark' : 'pin'} ${r.move.dir}`)
     .concat(w.status === 'move' ? [`sight ${w.move.dir}`] : []);
   const placeName = F.place && F.place !== 'all' ? (places().find((p) => p.id === F.place) || placesUsed().find((p) => p.id === F.place))?.name : null;
   const multi = !placeName && placesUsed().length > 1;
   return `${rule('Sight Check')}
     <section class="parchment sight">
-      <p class="muted small">${placeName ? `For <b>${esc(placeName)}</b>. ` : ''}${lastPin ? `Groups since you set pins on ${fmtShort(lastPin.at)}.` : 'All groups (no pin changes marked yet).'} Follow the arrow: move each pin up or down toward where its arrows land, and the whole sight left or right when the group drifts to one side. Move a little, then shoot again.</p>
+      <p class="muted small">${placeName ? `For <b>${esc(placeName)}</b>. ` : ''}${lastPin ? `Groups ${sw().sinceYou} on ${fmtShort(lastPin.at)}.` : `All groups (no ${sw().change}s marked yet).`} Follow the arrow: ${singlePin() ? 'if a distance hits low, move its mark on your yardage tape down; if it hits high, move it up.' : 'move each pin up or down toward where its arrows land.'} If the group drifts to one side, move the whole sight left or right. Move a little, then shoot again.</p>
       ${multi ? `<p class="sight-hint">You shoot at more than one place. Pick a place above to sight in for it; altitude can change where arrows hit.</p>` : ''}
-      <div class="table-wrap"><table class="sight-table"><thead><tr><th>Pin</th><th>Arrows center</th><th>Move</th></tr></thead><tbody>${rows}${wRow}</tbody></table></div>
+      <div class="table-wrap"><table class="sight-table"><thead><tr><th>${sw().unit}</th><th>Arrows center</th><th>Move</th></tr></thead><tbody>${rows}${wRow}</tbody></table></div>
       ${moves.length ? `<button class="btn moss" data-act="sight-done" data-note="${esc(moves.join(', '))}">⚑ I made these moves</button>` : ''}
-      <p class="muted small">Set your pin distances in Settings.</p>
+      <p class="muted small">Set your ${singlePin() ? 'distances' : 'pin distances'} in Settings → Sight.</p>
       ${altitudeCompare(F)}
     </section>`;
 }
@@ -1445,9 +1455,9 @@ function altitudeCompare(F) {
   }).join('')}</tr>`).join('');
   const typical = !sg.fps || !sg.grains;
   return `<h4>Altitude</h4>
-    <p class="muted small">How much higher (+) or lower (−) each pin hits compared with <b>${esc(ref.name)}</b> (${fmtAlt(ref.alt)}${ref.temp != null ? `, ${ref.temp}°F` : ''}), where you sighted in.</p>
-    <div class="table-wrap"><table class="sight-table"><thead><tr><th>Pin</th>${cols.map(({ p }) => `<th>${esc(p.name)}<br><small>${fmtAlt(p.alt)}${p.temp != null ? ` · ${p.temp}°F` : ''}</small></th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>
-    <p class="muted small">≈ is an estimate from the thinner air${typical ? ' for a typical arrow (280 fps, 450 gr). Add your arrow in Settings → Sight' : ` for your ${setup.fps} fps, ${setup.grains} gr arrow`}.${anyMeasured ? ' <b>Bold</b> numbers are measured from your own groups at both places, with the same pins.' : ' Shoot 6+ arrows per pin at both places without moving pins, and it switches to what you really measured.'} Shifts under about half an inch are smaller than a typical group.</p>`;
+    <p class="muted small">How much higher (+) or lower (−) you hit at each ${singlePin() ? 'distance' : 'pin'} compared with <b>${esc(ref.name)}</b> (${fmtAlt(ref.alt)}${ref.temp != null ? `, ${ref.temp}°F` : ''}), where you sighted in.</p>
+    <div class="table-wrap"><table class="sight-table"><thead><tr><th>${sw().unit}</th>${cols.map(({ p }) => `<th>${esc(p.name)}<br><small>${fmtAlt(p.alt)}${p.temp != null ? ` · ${p.temp}°F` : ''}</small></th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>
+    <p class="muted small">≈ is an estimate from the thinner air${typical ? ' for a typical arrow (280 fps, 450 gr). Add your arrow in Settings → Sight' : ` for your ${setup.fps} fps, ${setup.grains} gr arrow`}.${anyMeasured ? ' <b>Bold</b> numbers are measured from your own groups at both places, with the same sight settings.' : ' Shoot 6+ arrows at each distance at both places without moving your sight, and it switches to what you really measured.'} Shifts under about half an inch are smaller than a typical group.</p>`;
 }
 
 // ---------- Shot angle ----------
@@ -1458,7 +1468,8 @@ function angleAdvice({ d, deg }) {
   const r = Math.round(lv);
   const near = pins.find((p) => Math.abs(p - lv) <= 1.5);
   let pin;
-  if (near != null) pin = `Use your <b>${near} yd pin</b>.`;
+  if (singlePin()) pin = `Set your sight to <b>${r} yd</b>, not ${d}.`;
+  else if (near != null) pin = `Use your <b>${near} yd pin</b>.`;
   else if (lv < pins[0]) pin = `Use your <b>${pins[0]} yd pin</b>, holding a touch low.`;
   else if (lv > pins[pins.length - 1]) pin = `That’s past your ${pins[pins.length - 1]} yd pin. Hold over it, or get closer.`;
   else {
@@ -1542,7 +1553,10 @@ SCREENS.settings = {
       </section>
       ${rule('Sight')}
       <section class="parchment form">
-        <label class="field"><span>Pins (yards)</span><input type="text" inputmode="decimal" data-change="sight-pins" value="${sight().pins.join(', ')}"></label>
+        <div class="field"><span>Sight</span><span class="chips">${[['multi', 'Multi-pin'], ['single', 'Single pin (slider)']].map(([v, l]) =>
+          `<button class="chip ${sight().type === v ? 'on' : ''}" data-act="sight-type" data-value="${v}">${l}</button>`).join('')}</span></div>
+        <label class="field"><span>${singlePin() ? 'Distances you shoot (yards)' : 'Pins (yards)'}</span><input type="text" inputmode="decimal" data-change="sight-pins" value="${sight().pins.join(', ')}">
+          ${singlePin() ? '<small class="muted">The yardage marks on your sight tape that Sight Check gives advice for.</small>' : ''}</label>
         <p class="muted small">Your arrow setup, for the altitude estimate in Sight Check. Leave blank to use a typical one (280 fps, 450 grains).</p>
         <div class="duo">
           <label class="field"><span>Arrow speed (fps)</span><input type="number" inputmode="numeric" data-change="sight-fps" value="${sight().fps ?? ''}" placeholder="280"></label>
@@ -1578,7 +1592,7 @@ const SHEETS = {
   angle() {
     const a = V.angle ||= { d: 40, deg: -20 };
     return `<h3>◿ Shot angle</h3>
-      <p class="muted small">On a steep shot gravity only pulls over the level distance, so the arrow hits high if you use the line-of-sight pin. Many rangefinders show this as “shoot as” or “angle-compensated” distance.</p>
+      <p class="muted small">On a steep shot gravity only pulls over the level distance, so the arrow hits high if you aim for the line-of-sight distance. Many rangefinders show this as “shoot as” or “angle-compensated” distance.</p>
       <label class="field"><span>Distance to the animal <b id="ang-d">${a.d} yd</b></span><input type="range" min="10" max="80" step="1" value="${a.d}" data-input="ang-d"></label>
       <label class="field"><span>Angle <b id="ang-deg">${angleWord(a.deg)}</b></span><input type="range" min="-45" max="45" step="1" value="${a.deg}" data-input="ang-deg"></label>
       <div class="angle-out" id="ang-out">${angleAdvice(a)}</div>
@@ -1613,10 +1627,10 @@ const SHEETS = {
     const p = sh.id ? D.pins.find((x) => x.id === sh.id) : null;
     const t = p ? p.at : Date.now();
     const when = new Date(t - new Date(t).getTimezoneOffset() * 60000).toISOString().slice(0, 16);
-    return `<h3>⚑ ${p ? 'Edit set pins' : 'Set pins'}</h3>
-      <p class="muted small">${p ? 'Change when it happened or what you changed.' : 'Mark when you move your sight pins. It shows as a flag on your sessions and trends, and you can filter to “since set pins”. Hold a pin card later to edit it.'}</p>
+    return `<h3>⚑ ${p ? `Edit ${sw().flag.toLowerCase()}` : sw().flag}</h3>
+      <p class="muted small">${p ? 'Change when it happened or what you changed.' : `${sw().help} It shows as a flag on your sessions and trends, and you can filter to “${sw().since.toLowerCase()}”. Hold the card later to edit it.`}</p>
       <label class="field"><span>When</span><input type="datetime-local" id="pin-at" value="${when}"></label>
-      <label class="field"><span>What changed <i>(optional)</i></span><textarea id="pin-note" placeholder="e.g. 20 yd pin up two clicks, left one">${p ? esc(p.note || '') : ''}</textarea></label>
+      <label class="field"><span>What changed <i>(optional)</i></span><textarea id="pin-note" placeholder="${sw().notePh}">${p ? esc(p.note || '') : ''}</textarea></label>
       <div class="frow"><button class="btn plain" data-act="close-sheet">Cancel</button><span class="grow"></span><button class="btn gold" data-act="save-pin">Save</button></div>`;
   },
   photoHelp() {
@@ -1702,6 +1716,7 @@ const ACT = {
   },
   'angle-sheet': () => { sheet = { name: 'angle' }; renderSheet(); },
   'point-type'(el) { setSight({ point: el.dataset.value }); render(); },
+  'sight-type'(el) { setSight({ type: el.dataset.value }); render(); },
   'sight-ref'(el) { setSight({ ref: el.dataset.id || null }); render(); },
   async 'sp-pick'(el) {
     const s = sessionById(V.id);
@@ -1716,7 +1731,7 @@ const ACT = {
     await db.put('pins', p);
     D.pins.push(p);
     render();
-    toast('Pin adjustment marked. Sight Check starts fresh from here.');
+    toast(`${sw().toast} marked. Sight Check starts fresh from here.`);
   },
   async 'save-pin'() {
     const at = new Date(document.getElementById('pin-at').value).getTime() || Date.now();
@@ -1728,7 +1743,7 @@ const ACT = {
     D.pins.sort((a, b) => a.at - b.at);
     sheet = null;
     render();
-    toast(editing ? 'Pin adjustment updated.' : 'Pin adjustment marked.');
+    toast(`${sw().toast} ${editing ? 'updated' : 'marked'}.`);
   },
   async 'del-pin'(el) {
     if (!confirm('Delete this pin mark?')) return;
@@ -1969,7 +1984,7 @@ const CHANGE = {
   'sight-grains'(el) { const v = +el.value; setSight({ grains: v >= 200 && v <= 1000 ? v : null }); },
   'sight-pins'(el) {
     const pins = [...new Set(el.value.split(/[^\d.]+/).map(Number).filter((v) => v >= 5 && v <= 150))].sort((a, b) => a - b);
-    if (!pins.length) { toast('Type pin distances like 20, 30, 40.'); render(); return; }
+    if (!pins.length) { toast('Type distances like 20, 30, 40.'); render(); return; }
     D.settings.sight = { ...sight(), pins };
     saveSettings(); render();
   },
