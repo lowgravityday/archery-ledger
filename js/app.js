@@ -144,14 +144,21 @@ const CREST = `<svg viewBox="0 0 64 72" aria-hidden="true">
   <defs><linearGradient id="gl" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f3d98c"/><stop offset="1" stop-color="#a9822f"/></linearGradient></defs>
   <path d="M32 3 L60 10 V36 C60 54 46 64 32 69 C18 64 4 54 4 36 V10 Z" fill="#1e3a22" stroke="url(#gl)" stroke-width="3"/>
   <path d="M32 9 L54 14.5 V36 C54 50 43 58 32 62.5 C21 58 10 50 10 36 V14.5 Z" fill="none" stroke="#c9a24a" stroke-opacity=".45" stroke-width="1"/>
-  <g stroke="url(#gl)" stroke-width="2.4" stroke-linecap="round" fill="none">
-    <path d="M17 52 L47 20"/><path d="M47 52 L17 20"/>
-  </g>
-  <g fill="url(#gl)">
-    <path d="M47 20 l-7 1.5 l5.5 5.5 z"/><path d="M17 20 l7 1.5 l-5.5 5.5 z"/>
-    <path d="M17 52 l-3 -6 l4 1 l1 4 z M17 52 l6 3 l-1 -4 l-4 -1 z"/>
-    <path d="M47 52 l3 -6 l-4 1 l-1 4 z M47 52 l-6 3 l1 -4 l4 -1 z"/>
-  </g>
+  <defs>
+    <!-- One arrow, drawn pointing up: head at 0, nock at 44. -->
+    <g id="crest-arrow">
+      <path d="M0 6 V41.5" stroke="#d9b866" stroke-width="2" stroke-linecap="round"/>
+      <path d="M0 -0.5 L3.4 7.5 L0 5.8 L-3.4 7.5 Z" fill="#f3d98c" stroke="#6b5220" stroke-width=".5" stroke-linejoin="round"/>
+      <g fill="#8e2a22" stroke="#f3d98c" stroke-width=".55" stroke-linejoin="round">
+        <path d="M1.1 30 Q4.8 32.3 5.2 36.5 L5.8 42.2 L1.1 39.2 Z"/>
+        <path d="M-1.1 30 Q-4.8 32.3 -5.2 36.5 L-5.8 42.2 L-1.1 39.2 Z"/>
+      </g>
+      <path d="M1.6 34 L4.9 38.8 M-1.6 34 L-4.9 38.8" stroke="#f3d98c" stroke-opacity=".55" stroke-width=".45"/>
+      <path d="M-1.5 41.2 H1.5 V44.6 H0.7 L0 43.4 L-0.7 44.6 H-1.5 Z" fill="#f3d98c" stroke="#6b5220" stroke-width=".4"/>
+    </g>
+  </defs>
+  <use href="#crest-arrow" transform="translate(47 20) rotate(43.2)"/>
+  <use href="#crest-arrow" transform="translate(17 20) rotate(-43.2)"/>
   <circle cx="32" cy="36" r="6.5" fill="#f1e3bd" stroke="url(#gl)" stroke-width="1.6"/>
   <circle cx="32" cy="36" r="3" fill="#8e2a22"/>
 </svg>`;
