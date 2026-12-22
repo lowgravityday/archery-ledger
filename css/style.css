@@ -525,3 +525,17 @@ body[data-theme=glass] .banner-act small { color: var(--ink-soft); }
 }
 .banner-back { left: 6px; width: 52px; line-height: 1; padding-bottom: 4px; }
 .banner-act { right: 6px; width: 60px; flex-direction: column; gap: 2px; }
+
+/* Pin cards: hold to edit. */
+.pin-row { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; transition: transform 0.15s ease, filter 0.15s ease; }
+.pin-row.pressing { transform: scale(0.98); filter: brightness(1.15); }
+
+/* Distance for the end being marked. */
+.end-dist { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--parch-2); }
+.end-dist > span { margin-right: auto; }
+.end-dist input { width: 62px; text-align: center; padding: 6px 4px; font-size: 16px; }
+.end-dist em { font-style: normal; color: var(--parch-2); margin-left: -4px; }
+.end-dist .step {
+  width: 34px; height: 34px; border-radius: 50%; font-size: 20px; line-height: 1;
+  color: var(--gold-hi); background: rgba(0, 0, 0, 0.25); border: 1px solid rgba(201, 162, 74, 0.45);
+}

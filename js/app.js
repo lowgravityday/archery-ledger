@@ -10,7 +10,7 @@ import * as plots from './plots.js';
 import { drawFace } from './targets.js';
 import * as db from './store.js';
 
-const APP_VERSION = '1.8';
+const APP_VERSION = '1.9';
 const appEl = document.getElementById('app');
 const sheetEl = document.getElementById('sheet');
 
@@ -360,6 +360,28 @@ SCREENS.home = {
   },
 };
 
+// Each end has its own distance. Ends saved before that use their session's.
+function endDist(s, e) {
+  if (e?.distance != null) return { d: e.distance, u: e.distUnit || s.distUnit || D.settings.distUnit };
+  if (s.distance) return { d: +s.distance, u: s.distUnit || D.settings.distUnit };
+  return null;
+}
+// The distance a new end starts at: the last one set, or 20.
+const lastDistance = () => +D.settings.lastDistance || 20;
+// "20 yd", or "20, 30 yd" when a session's ends were shot at several.
+function distLabel(s) {
+  const seen = [];
+  for (const e of s.ends) {
+    const ed = endDist(s, e);
+    if (ed && !seen.some((x) => x.d === ed.d && x.u === ed.u)) seen.push(ed);
+  }
+  if (!seen.length) return '';
+  const units = new Set(seen.map((x) => x.u));
+  return units.size === 1
+    ? `${seen.map((x) => x.d).sort((a, b) => a - b).join(', ')} ${seen[0].u}`
+    : seen.map((x) => `${x.d} ${x.u}`).join(', ');
+}
+
 function sessionRow(s) {
   const arrows = sessionArrows(s);
   const sum = summarize(offsets(faceOf(s), arrows));
@@ -367,7 +389,7 @@ function sessionRow(s) {
     <canvas data-pattern="${s.id}" width="66" height="66"></canvas>
     <div class="entry-body">
       <b>${fmtDay(s.startedAt)}</b>
-      <small>${esc(s.target.name)}${s.distance ? ` · ${s.distance} ${s.distUnit}` : ''}</small>
+      <small>${esc(s.target.name)}${distLabel(s) ? ` · ${distLabel(s)}` : ''}</small>
       <small>${plural(s.ends.length, 'end')} · ${plural(arrows.length, 'arrow')}${sum.flyers ? ` · ${plural(sum.flyers, 'flyer')}` : ''}</small>
       ${sum.avgMiss != null ? `<small class="stat">Avg miss <b>${fmtLen(sum.avgMiss, units())}</b> · group sits ${fmtBias(sum.bias, units())}</small>` : ''}
     </div>
@@ -376,14 +398,14 @@ function sessionRow(s) {
 }
 
 function pinRow(p) {
-  return `<div class="pin-row"><span class="flag">⚑</span><div><b>Set pins</b> · ${fmtDay(p.at)}, ${fmtTime(p.at)}${p.note ? `<br><i>${esc(p.note)}</i>` : ''}</div>
+  return `<div class="pin-row" data-pin="${p.id}" title="Hold to edit"><span class="flag">⚑</span><div><b>Set pins</b> · ${fmtDay(p.at)}, ${fmtTime(p.at)}${p.note ? `<br><i>${esc(p.note)}</i>` : ''}</div>
     <button class="x" data-act="del-pin" data-id="${p.id}" aria-label="Delete pin mark">✕</button></div>`;
 }
 
 // ----- New session -----
 SCREENS.newSession = {
   html() {
-    V.ns ||= { targetId: D.settings.lastTarget && D.targets.some((t) => t.id === D.settings.lastTarget) ? D.settings.lastTarget : D.targets[0].id, distance: D.settings.lastDistance || '', note: '' };
+    V.ns ||= { targetId: D.settings.lastTarget && D.targets.some((t) => t.id === D.settings.lastTarget) ? D.settings.lastTarget : D.targets[0].id, note: '' };
     const ns = V.ns;
     return `${banner('New Session', { back: { to: 'home' } })}
     <main class="page">
@@ -392,12 +414,9 @@ SCREENS.newSession = {
         ${D.targets.map((t) => targetCard(t, t.id === ns.targetId, 'pick-target')).join('')}
         <button class="btn plain" data-act="new-target" data-return="newSession">+ Add a target</button>
       </div>
-      ${rule('Distance')}
+      ${rule('Note')}
       <section class="parchment form">
-        <label class="field"><span>Distance</span>
-          <span class="inrow"><input type="number" inputmode="decimal" min="0" data-input="ns-distance" value="${esc(ns.distance)}" placeholder="e.g. 20">
-          ${chips('dist-unit', [['yd', 'yards'], ['m', 'meters']], D.settings.distUnit)}</span>
-        </label>
+        <p class="muted small">You set the distance for each end as you mark it.</p>
         <label class="field"><span>Note <i>(optional)</i></span><input type="text" data-input="ns-note" value="${esc(ns.note)}" placeholder="Bow, weather, how you feel…"></label>
       </section>
       <button class="btn gold big" data-act="start-session">Start session</button>
@@ -514,7 +533,7 @@ SCREENS.session = {
     return `${banner('Session', { back: { to: 'home' }, sub: fmtDay(s.startedAt), action: pinBtn })}
     <main class="page">
       <section class="parchment hero">
-        <p class="muted">${esc(s.target.name)}${s.distance ? ` · ${s.distance} ${s.distUnit}` : ''}</p>
+        <p class="muted">${esc(s.target.name)}${distLabel(s) ? ` · ${distLabel(s)}` : ''}</p>
         <label class="btn gold big">Photograph an end<input type="file" accept="image/*" capture="environment" data-change="photo" hidden></label>
         <div class="duo">
           <label class="btn moss">Choose a photo<input type="file" accept="image/*" data-change="photo" hidden></label>
@@ -563,7 +582,7 @@ function endRow(s, f, e, i) {
   return `<button class="end-row parchment" data-act="edit-end" data-id="${e.id}">
     ${e.thumb ? `<img src="${e.thumb}" alt="">` : '<span class="noimg"></span>'}
     <div class="entry-body">
-      <b>End ${i + 1}</b> <small>${fmtTime(e.at)}</small>
+      <b>End ${i + 1}</b> <small>${fmtTime(e.at)}${endDist(s, e) ? ` · ${endDist(s, e).d} ${endDist(s, e).u}` : ''}</small>
       <small>${plural(e.arrows.length, 'arrow')}${sum.flyers ? ` · <span class="flyer-tag">${plural(sum.flyers, 'flyer')}</span>` : ''}</small>
       ${sum.avgMiss != null ? `<small class="stat">Avg miss <b>${fmtLen(sum.avgMiss, units())}</b> · group ${fmtLen(sum.spread, units())} · sits ${fmtBias(sum.bias, units())}</small>` : ''}
     </div><span class="chev">›</span>
@@ -801,6 +820,12 @@ function refreshMark() {
   } else {
     const sum = summarize(offsets(f, W.arrows));
     panel.innerHTML = `
+      <div class="end-dist"><span>Distance</span>
+        <button class="step" data-act="end-dist" data-d="-1" aria-label="One ${W.distUnit} less">−</button>
+        <input type="number" inputmode="numeric" min="1" max="200" value="${W.distance}" data-change="end-dist" aria-label="Distance for this end">
+        <em>${W.distUnit}</em>
+        <button class="step" data-act="end-dist" data-d="1" aria-label="One ${W.distUnit} more">+</button>
+      </div>
       <p class="hint">${pending ? `<b>${plural(pending, 'suggestion')}</b> (dashed). Drag any that are off onto the hole; tap one to remove it or call it a flyer.`
         : W.arrows.length ? 'Tap an arrow to call it a flyer or remove it. Drag to move it.'
         : 'Tap where each arrow went in. Pinch to zoom; drag a mark to fine-tune it.'}</p>
@@ -819,6 +844,20 @@ function refreshMark() {
   showMarkCount();
   stage?.draw();
   if (W.dirty) scheduleAutosave();
+}
+
+// The distance for the end being marked. It also becomes the starting
+// distance for the next end, until it's changed again.
+function setEndDistance(v) {
+  if (!W) return;
+  v = Math.round(+v);
+  if (!(v >= 1)) { refreshMark(); return; }
+  v = Math.min(200, v);
+  W.distance = v;
+  D.settings.lastDistance = v;
+  saveSettings();
+  W.dirty = true;
+  refreshMark();
 }
 
 function showMarkCount() {
@@ -974,12 +1013,13 @@ function setDistance(v) {
   render();
 }
 
-// Does this session count as shot at distance d (in the chosen distance
-// unit)? Sessions logged in the other unit are converted; within 2 counts.
-function atDistance(s, d) {
-  if (!s.distance) return false;
+// Was this end shot at distance d (in the chosen distance unit)? Ends logged
+// in the other unit are converted.
+function atDistance(s, e, d) {
+  const ed = endDist(s, e);
+  if (!ed) return false;
   const want = D.settings.distUnit;
-  const v = s.distUnit === want ? s.distance : want === 'm' ? s.distance * 0.9144 : s.distance / 0.9144;
+  const v = ed.u === want ? ed.d : want === 'm' ? ed.d * 0.9144 : ed.d / 0.9144;
   return Math.abs(v - d) < 0.5;
 }
 
@@ -989,11 +1029,11 @@ function gather(F) {
   const from = F.range === '30' ? now - 30 * 864e5 : F.range === '90' ? now - 90 * 864e5 : F.range === 'pins' && lastPin ? lastPin.at : 0;
   const pts = [], rows = [], spotLabels = {};
   for (const s of D.sessions) {
-    if (F.dist && F.dist !== 'all' && !atDistance(s, +F.dist)) continue;
     const f = faceOf(s);
     const sp = [];
     for (const e of s.ends) {
       if (e.at < from) continue;
+      if (F.dist && F.dist !== 'all' && !atDistance(s, e, +F.dist)) continue;
       for (const o of offsets(f, e.arrows)) {
         if (F.group !== 'all' && o.group !== F.group) continue;
         sp.push(o);
@@ -1075,12 +1115,14 @@ SCREENS.settings = {
 
 // ---------- Sheets ----------
 const SHEETS = {
-  pin() {
-    const now = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16);
-    return `<h3>⚑ Set pins</h3>
-      <p class="muted small">Mark when you move your sight pins. It shows as a flag on your sessions and trends, and you can filter to “since set pins”.</p>
-      <label class="field"><span>When</span><input type="datetime-local" id="pin-at" value="${now}"></label>
-      <label class="field"><span>What changed <i>(optional)</i></span><textarea id="pin-note" placeholder="e.g. 20 yd pin up two clicks, left one"></textarea></label>
+  pin(sh) {
+    const p = sh.id ? D.pins.find((x) => x.id === sh.id) : null;
+    const t = p ? p.at : Date.now();
+    const when = new Date(t - new Date(t).getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+    return `<h3>⚑ ${p ? 'Edit set pins' : 'Set pins'}</h3>
+      <p class="muted small">${p ? 'Change when it happened or what you changed.' : 'Mark when you move your sight pins. It shows as a flag on your sessions and trends, and you can filter to “since set pins”. Hold a pin card later to edit it.'}</p>
+      <label class="field"><span>When</span><input type="datetime-local" id="pin-at" value="${when}"></label>
+      <label class="field"><span>What changed <i>(optional)</i></span><textarea id="pin-note" placeholder="e.g. 20 yd pin up two clicks, left one">${p ? esc(p.note || '') : ''}</textarea></label>
       <div class="frow"><button class="btn plain" data-act="close-sheet">Cancel</button><span class="grow"></span><button class="btn gold" data-act="save-pin">Save</button></div>`;
   },
   photoHelp() {
@@ -1105,13 +1147,14 @@ const ACT = {
   async 'save-pin'() {
     const at = new Date(document.getElementById('pin-at').value).getTime() || Date.now();
     const note = document.getElementById('pin-note').value.trim();
-    const p = { id: uid(), at, note };
+    const editing = sheet.id ? D.pins.find((x) => x.id === sheet.id) : null;
+    const p = editing ? Object.assign(editing, { at, note }) : { id: uid(), at, note };
     await db.put('pins', p);
-    D.pins.push(p);
+    if (!editing) D.pins.push(p);
     D.pins.sort((a, b) => a.at - b.at);
     sheet = null;
     render();
-    toast('Pin adjustment marked.');
+    toast(editing ? 'Pin adjustment updated.' : 'Pin adjustment marked.');
   },
   async 'del-pin'(el) {
     if (!confirm('Delete this pin mark?')) return;
@@ -1168,7 +1211,7 @@ const ACT = {
     await db.put('targets', d);
     const i = D.targets.findIndex((t) => t.id === d.id);
     if (i >= 0) D.targets[i] = d; else D.targets.push(d);
-    if (V.returnTo === 'newSession') go('newSession', { ns: { targetId: d.id, distance: D.settings.lastDistance || '', note: '' } });
+    if (V.returnTo === 'newSession') go('newSession', { ns: { targetId: d.id, note: '' } });
     else go(V.returnTo || 'targets');
   },
   async 'te-delete'() {
@@ -1182,11 +1225,10 @@ const ACT = {
     const t = D.targets.find((x) => x.id === ns.targetId) || D.targets[0];
     const s = {
       id: uid(), startedAt: Date.now(), closedAt: null,
-      target: structuredClone(t), distance: ns.distance ? +ns.distance : null, distUnit: D.settings.distUnit,
+      target: structuredClone(t),
       note: ns.note, ends: [],
     };
     D.settings.lastTarget = t.id;
-    D.settings.lastDistance = ns.distance;
     saveSettings();
     if (D.sessions.length && !D.sessions[D.sessions.length - 1].closedAt) {
       const prev = D.sessions[D.sessions.length - 1];
@@ -1220,7 +1262,8 @@ const ACT = {
     const c = document.createElement('canvas');
     c.width = w; c.height = h;
     drawFace(c.getContext('2d'), face, ppi);
-    W = { sessionId: s.id, endId: null, face, src: null, align: null, flat: c, ppi, hasPhoto: false, arrows: [], selected: null, dirty: false };
+    W = { sessionId: s.id, endId: null, face, src: null, align: null, flat: c, ppi, hasPhoto: false, arrows: [], selected: null, dirty: false,
+      distance: lastDistance(), distUnit: D.settings.distUnit };
     go('mark');
   },
   async 'edit-end'(el) {
@@ -1228,7 +1271,8 @@ const ACT = {
     const e = s.ends.find((x) => x.id === el.dataset.id);
     const face = faceOf(s);
     W = { sessionId: s.id, endId: e.id, face, src: null, align: e.align ? structuredClone(e.align) : null, flat: null, ppi: 0,
-      hasPhoto: false, arrows: structuredClone(e.arrows), selected: null, dirty: false, photoId: e.photoId };
+      hasPhoto: false, arrows: structuredClone(e.arrows), selected: null, dirty: false, photoId: e.photoId,
+      distance: endDist(s, e)?.d ?? lastDistance(), distUnit: endDist(s, e)?.u ?? D.settings.distUnit };
     const photo = e.photoId ? await db.get('photos', e.photoId) : null;
     if (photo) {
       W.flat = await blobToCanvas(photo.flat);
@@ -1303,6 +1347,7 @@ const ACT = {
     const base = V.f.dist === 'all' ? (V.f.distPick || 20) : +V.f.dist;
     setDistance(base + +el.dataset.d);
   },
+  'end-dist'(el) { setEndDistance(W.distance + +el.dataset.d); },
   'arrow-done'() { W.selected = null; refreshMark(); },
   undo() {
     const prev = W.undo?.pop();
@@ -1346,7 +1391,8 @@ const CHANGE = {
       const src = await loadImageFile(file);
       const face = faceOf(s);
       const by = D.settings.alignBy === 'spots' && face.refs.spots ? 'spots' : 'paper';
-      W = { sessionId: s.id, endId: null, face, src, flat: null, ppi: 0, hasPhoto: true, arrows: [], selected: null, dirty: true };
+      W = { sessionId: s.id, endId: null, face, src, flat: null, ppi: 0, hasPhoto: true, arrows: [], selected: null, dirty: true,
+        distance: lastDistance(), distUnit: D.settings.distUnit };
       W.align = { by, pts: initialAlign(face, src, by, s) };
       go('align');
     } catch (e) {
@@ -1362,6 +1408,7 @@ const CHANGE = {
   'te-style'(el) { V.draft.style = el.value; drawPreview(); },
   'f-flyers'(el) { V.f.flyers = el.checked; render(); },
   'f-dist-set'(el) { setDistance(+el.value); },
+  'end-dist'(el) { setEndDistance(+el.value); },
   async import(el) {
     const file = el.files?.[0];
     el.value = '';
@@ -1393,7 +1440,6 @@ const INPUT = {
     if (out) out.textContent = `${el.value} ${D.settings.distUnit}`;
     document.getElementById('dist-row')?.classList.remove('off');
   },
-  'ns-distance': (el) => { V.ns.distance = el.value; },
   'ns-note': (el) => { V.ns.note = el.value; },
   'te-name': (el) => { V.draft.name = el.value; },
   'te-param'(el) {
@@ -1444,7 +1490,8 @@ async function writeEnd(w) {
 
   const now = s.ends.find((e) => e.id === w.endId);   // may have appeared while the photo encoded
   const align = w.align && w.src ? { by: w.align.by, pts: w.align.pts, w: w.src.width, h: w.src.height } : now?.align || null;
-  const end = { id: w.endId || uid(), at: now?.at || Date.now(), photoId: w.photoId || null, align, arrows, thumb };
+  const end = { id: w.endId || uid(), at: now?.at || Date.now(), photoId: w.photoId || null, align, arrows, thumb,
+    distance: w.distance ?? null, distUnit: w.distUnit || D.settings.distUnit };
   if (w.deleted) { w.saving = false; return null; }
   if (now) s.ends[s.ends.indexOf(now)] = end; else s.ends.push(end);
   w.endId = end.id;
@@ -1500,6 +1547,36 @@ async function exportBackup() {
   a.click();
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
 }
+
+// Hold a pin card (about half a second) to edit it.
+(() => {
+  let timer = null, start = null;
+  const cancel = () => { clearTimeout(timer); timer = null; };
+  appEl.addEventListener('pointerdown', (e) => {
+    const row = e.target.closest('.pin-row[data-pin]');
+    if (!row || e.target.closest('button')) return;
+    start = { x: e.clientX, y: e.clientY };
+    row.classList.add('pressing');
+    timer = setTimeout(() => {
+      timer = null;
+      row.classList.remove('pressing');
+      navigator.vibrate?.(12);
+      sheet = { name: 'pin', id: row.dataset.pin };
+      renderSheet();
+    }, 500);
+    const clear = () => { cancel(); row.classList.remove('pressing'); };
+    row.addEventListener('pointerup', clear, { once: true });
+    row.addEventListener('pointercancel', clear, { once: true });
+    row.addEventListener('pointerleave', clear, { once: true });
+  });
+  appEl.addEventListener('pointermove', (e) => {
+    if (timer && start && Math.hypot(e.clientX - start.x, e.clientY - start.y) > 10) {
+      cancel();
+      document.querySelector('.pin-row.pressing')?.classList.remove('pressing');
+    }
+  });
+  appEl.addEventListener('contextmenu', (e) => { if (e.target.closest('.pin-row')) e.preventDefault(); });
+})();
 
 // ---------- Wiring ----------
 for (const root of [appEl, sheetEl]) {
