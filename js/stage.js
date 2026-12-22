@@ -51,7 +51,8 @@ export class Stage {
     this.canvas.style.height = r.height + 'px';
     const img = this.image;
     this.fitS = Math.min(r.width / img.width, r.height / img.height) * 0.94;
-    if (!this.fitted) this.fit();
+    // Refit when the space changes (e.g. the panel below grows), unless zoomed or panned.
+    if (!this.fitted || this.atFit) this.fit();
     this.draw();
   }
 
@@ -61,12 +62,14 @@ export class Stage {
     this.tx = (this.W - img.width * this.s) / 2;
     this.ty = (this.H - img.height * this.s) / 2;
     this.fitted = true;
+    this.atFit = true;
     this.draw();
   }
 
   zoomBy(f) { this.zoomAt(this.W / 2, this.H / 2, f); }
 
   zoomAt(x, y, f) {
+    this.atFit = false;
     const s = clamp(this.s * f, this.fitS * 0.7, this.fitS * 14);
     this.tx = x - ((x - this.tx) / this.s) * s;
     this.ty = y - ((y - this.ty) / this.s) * s;
@@ -134,6 +137,7 @@ export class Stage {
     } else if (this.mode === 'tap') {
       if (dist(p, this.tapStart) > 8) this.mode = 'pan';
     } else if (this.mode === 'pan') {
+      this.atFit = false;
       this.tx += p.x - prev.x;
       this.ty += p.y - prev.y;
       this.draw();

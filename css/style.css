@@ -73,7 +73,10 @@ button { border: none; background: none; cursor: pointer; touch-action: manipula
 }
 #app.full {
   position: fixed;
-  inset: 0;
+  top: 0; left: 0; right: 0;
+  /* The visible height, so the bottom panel never slips under Safari's toolbar. */
+  height: 100vh;
+  height: 100dvh;
   max-width: none;
   display: flex;
   flex-direction: column;
@@ -385,8 +388,8 @@ figcaption { font-size: 14px; color: var(--ink-soft); font-style: italic; margin
 .stage-canvas { position: absolute; inset: 0; touch-action: none; display: block; }
 .fpanel {
   flex: none;
-  padding: 10px 12px calc(var(--safe-bottom) + 10px);
-  display: flex; flex-direction: column; gap: 8px;
+  padding: 8px 12px calc(max(var(--safe-bottom), 6px) + 8px);
+  display: flex; flex-direction: column; gap: 7px;
   color: var(--parch);
   background: linear-gradient(180deg, #1e3320, #122015);
   border-top: 2px solid var(--gold);
@@ -442,3 +445,12 @@ body[data-screen=mark] #toast, body[data-screen=align] #toast { bottom: 150px; }
 .fpanel .field > span:first-child { color: var(--parch-2); }
 .entry-body .stat b, .live b { font-family: var(--body); font-size: 1.05em; }
 .multiples figure.wide { grid-column: 1 / -1; }
+
+/* Marking screen: spot key, compact tool row, buttons that never wrap off screen. */
+.fpanel .mark-key { margin: 0; gap: 4px 12px; font-size: 13px; color: var(--parch); }
+.fpanel .mark-key .swatch { width: 11px; height: 11px; }
+.fpanel .hint, .fpanel .live, .fpanel .sel-title { margin: 0; }
+.frow .btn.small { min-height: 36px; padding: 6px 12px; font-size: 14px; }
+.frow.tools { flex-wrap: nowrap; }
+.frow.tools .btn { flex: 1; }
+.btn:disabled { opacity: 0.45; }

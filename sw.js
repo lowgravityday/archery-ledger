@@ -1,6 +1,6 @@
 // Offline support: the app shell is cached on install; fonts are cached the
 // first time they load. Bump VERSION whenever a file changes.
-const VERSION = 'archery-ledger-v7';
+const VERSION = 'archery-ledger-v8';
 const SHELL = [
   './',
   'index.html',

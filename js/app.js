@@ -5,7 +5,7 @@ import { offsets, summarize, fmtLen, fmtBias, fmtArrow, clock } from './stats.js
 import { suggestArrows } from './detect.js';
 import { Stage } from './stage.js';
 import { loadImageFile, flattenTight, flatSize, toBlob, blobToCanvas, blobToDataURL, dataURLToBlob } from './photo.js';
-import { drawMark, drawPattern, drawHeat, drawFaceArrows, drawTrend, spotColor, sizeCanvas, heatCss, setChartTheme } from './plots.js';
+import { drawMark, drawPattern, drawHeat, drawFaceArrows, drawTrend, spotColor, sizeCanvas, dotCss, setChartTheme } from './plots.js';
 import * as plots from './plots.js';
 import { drawFace } from './targets.js';
 import * as db from './store.js';
@@ -244,7 +244,7 @@ SCREENS.home = {
           <button class="btn gold big" data-act="go" data-to="newSession">Start a session</button>`}
       </section>
       <div class="tiles">
-        <button class="tile" data-act="pin-sheet"><span class="glyph">${C.pinGlyph}</span><b>Pins set</b><small>Mark a sight adjustment</small></button>
+        <button class="tile" data-act="pin-sheet"><span class="glyph">${C.pinGlyph}</span><b>Set pins</b><small>Mark a sight adjustment</small></button>
         <button class="tile" data-act="go" data-to="patterns"><span class="glyph">${C.patternsGlyph}</span><b>Patterns</b><small>Heat map and trends</small></button>
       </div>
       ${rule(C.chronicle)}
@@ -282,7 +282,7 @@ function sessionRow(s) {
 }
 
 function pinRow(p) {
-  return `<div class="pin-row"><span class="flag">⚑</span><div><b>Pins set</b> · ${fmtDay(p.at)}, ${fmtTime(p.at)}${p.note ? `<br><i>${esc(p.note)}</i>` : ''}</div>
+  return `<div class="pin-row"><span class="flag">⚑</span><div><b>Set pins</b> · ${fmtDay(p.at)}, ${fmtTime(p.at)}${p.note ? `<br><i>${esc(p.note)}</i>` : ''}</div>
     <button class="x" data-act="del-pin" data-id="${p.id}" aria-label="Delete pin mark">✕</button></div>`;
 }
 
@@ -429,7 +429,7 @@ SCREENS.session = {
       </section>
       ${rule('Ends')}
       ${rows.length ? rows.map((r) => r.p ? pinRow(r.p) : endRow(s, f, r.e, r.i)).join('') : `<p class="empty">No ends yet. Shoot six and photograph them.</p>`}
-      <button class="btn plain" data-act="pin-sheet">⚑ Pins set</button>
+      <button class="btn plain" data-act="pin-sheet">⚑ Set pins</button>
       ${arrows.length ? `
       ${rule('Group')}
       <section class="parchment">
@@ -619,6 +619,7 @@ SCREENS.mark = {
       onTapEmpty: (x, y) => {
         if (W.selected) { W.selected = null; refreshMark(); return; }
         const a = { id: uid(), x: x / W.ppi, y: y / W.ppi, spot: null, locked: false, flyer: false };
+        remember();
         W.arrows.push(a);
         W.dirty = true;
         reassign();
@@ -632,10 +633,11 @@ SCREENS.mark = {
       },
       onDrag: (id, x, y) => {
         const a = W.arrows.find((q) => q.id === id);
+        if (!W.dragging) { remember(); W.dragging = true; }
         a.x = x / W.ppi; a.y = y / W.ppi; a.suggested = false;
         W.dirty = true;
       },
-      onDragEnd: () => { reassign(); refreshMark(); },
+      onDragEnd: () => { W.dragging = false; reassign(); refreshMark(); },
       drawOverlay: drawMarkOverlay,
     });
     refreshMark();
@@ -648,6 +650,12 @@ SCREENS.mark = {
 
 function reassign() {
   W.arrows = assignSpots(W.face, W.arrows);
+}
+
+// Undo: a copy of the arrows is kept before every change.
+function remember() {
+  (W.undo ||= []).push(structuredClone(W.arrows));
+  if (W.undo.length > 50) W.undo.shift();
 }
 
 function drawMarkOverlay(ctx, s) {
@@ -680,14 +688,15 @@ function refreshMark() {
   const panel = document.getElementById('mark-panel');
   if (!panel) return;
   const f = W.face;
-  document.getElementById('mark-count').textContent = `${W.arrows.length} of ${f.arrowsPerEnd}`;
+  showMarkCount();
   const sel = W.arrows.find((a) => a.id === W.selected);
   const pending = W.arrows.filter((a) => a.suggested).length;
+  const key = `<div class="legend mark-key">${f.spots.map((q) => `<span><i class="swatch" style="background:${spotColor(q.key)}"></i>${q.label}</span>`).join('')}</div>`;
   if (sel) {
     const i = W.arrows.indexOf(sel);
     const off = offsets(f, [sel])[0];
     const sp = f.spots.find((q) => q.key === sel.spot);
-    panel.innerHTML = `
+    panel.innerHTML = `${key}
       <p class="sel-title"><b>Arrow ${i + 1}</b> · ${fmtArrow(off, units())} from ${sp ? sp.label.toLowerCase() : '?'}</p>
       <div class="field"><span class="small muted">Aimed at</span>
         <span class="chips wrap">
@@ -702,20 +711,53 @@ function refreshMark() {
       </div>`;
   } else {
     const sum = summarize(offsets(f, W.arrows));
-    panel.innerHTML = `
+    panel.innerHTML = `${key}
       <p class="hint">${pending ? `<b>${plural(pending, 'suggestion')}</b> (dashed). Drag any that are off onto the hole; tap one to remove it or call it a flyer.`
         : W.arrows.length ? 'Tap an arrow to call it a flyer or change its spot. Drag to move it.'
         : 'Tap where each arrow went in. Pinch to zoom; drag a mark to fine-tune it.'}</p>
       ${sum.avgMiss != null ? `<p class="live">Avg miss <b>${fmtLen(sum.avgMiss, units())}</b> · group ${fmtLen(sum.spread, units())} · sits ${fmtBias(sum.bias, units())}</p>` : ''}
+      ${W.hasPhoto ? `<div class="frow tools">
+        <button class="btn plain small" data-act="undo" ${W.undo?.length ? '' : 'disabled'}>↶ Undo</button>
+        <button class="btn moss small" data-act="suggest">✦ Suggest</button>
+        <button class="btn plain small" data-act="realign">Re-align</button>
+      </div>` : ''}
       <div class="frow">
-        ${W.hasPhoto ? `<button class="btn moss" data-act="suggest">✦ Suggest</button><button class="btn plain" data-act="realign">Re-align</button>` : ''}
+        ${W.hasPhoto ? '' : `<button class="btn plain" data-act="undo" ${W.undo?.length ? '' : 'disabled'}>↶ Undo</button>`}
         <span class="grow"></span>
         ${W.endId ? `<button class="btn plain danger-text" data-act="del-end">Delete</button>` : ''}
         <button class="btn gold" data-act="save-end" ${W.arrows.length ? '' : 'disabled'}>Save end</button>
       </div>`;
   }
   stage?.draw();
+  if (W.dirty) scheduleAutosave();
 }
+
+function showMarkCount() {
+  const el = document.getElementById('mark-count');
+  if (!el || !W) return;
+  const saved = W.endId && !W.dirty && !W.saving ? ' · saved' : W.saving ? ' · saving' : '';
+  el.textContent = `${W.arrows.length} of ${W.face.arrowsPerEnd}${saved}`;
+}
+
+// While an end is being marked it is saved on its own a moment after each
+// change, so leaving the screen (or the app) never loses it.
+let autosaveTimer = null;
+let saveChain = Promise.resolve();
+function scheduleAutosave() {
+  clearTimeout(autosaveTimer);
+  autosaveTimer = setTimeout(() => persistEnd(), 700);
+}
+function persistEnd() {
+  clearTimeout(autosaveTimer);
+  const w = W;
+  saveChain = saveChain
+    .then(() => writeEnd(w))
+    .catch((e) => { console.error(e); toast('Couldn’t save this end. Try again.'); return null; });
+  return saveChain;
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden' && W && W.dirty && document.body.dataset.screen === 'mark') persistEnd();
+});
 
 function runSuggest(auto = false) {
   const f = W.face;
@@ -727,6 +769,7 @@ function runSuggest(auto = false) {
   const found = suggestArrows(W.flat, W.ppi, f, want + keep.length, { avoid })
     .filter((b) => !keep.some((a) => Math.hypot(a.x - b.x, a.y - b.y) < 0.5))
     .slice(0, want);
+  if (found.length) remember();
   W.arrows = [...keep, ...found.map((b) => ({ id: uid(), x: b.x, y: b.y, spot: null, locked: false, flyer: false, suggested: true }))];
   if (found.length) W.dirty = true;
   reassign();
@@ -746,7 +789,7 @@ SCREENS.patterns = {
     return `${banner('Patterns', { back: { to: 'home' } })}
     <main class="page">
       <section class="filters">
-        ${chips('f-range', [['all', 'All time'], ['30', '30 days'], ['90', '90 days'], ...(lastPin ? [['pins', 'Since pins set']] : [])], F.range)}
+        ${chips('f-range', [['all', 'All time'], ['30', '30 days'], ['90', '90 days'], ...(lastPin ? [['pins', 'Since set pins']] : [])], F.range)}
         ${chips('f-dist', [['all', 'All distances'], ...DISTANCES.map((d) => [String(d), `${d} ${D.settings.distUnit}`])], F.dist)}
         ${chips('f-group', [['all', 'All spots'], ['outer', 'Corners'], ['center', 'Center']], F.group)}
         ${chips('f-mode', [['abs', 'Actual size'], ['rel', 'Relative to spot']], F.mode)}
@@ -756,8 +799,8 @@ SCREENS.patterns = {
       ${rule('Heat Map')}
       <section class="parchment">
         <div class="center"><canvas id="heat"></canvas></div>
-        <div class="ramp"><span>Fewer arrows</span><i style="background:${heatCss()}"></i><span>More</span></div>
-        <p class="muted small center">Every arrow placed against the spot it was aimed at. The cross is the center of all of them.${F.range === 'pins' ? ` Since ${fmtDay(lastPin.at)}.` : ''}</p>
+        <div class="legend"><span><i class="swatch" style="background:${dotCss()}"></i>One arrow</span>${F.flyers ? `<span><i class="swatch flyer"></i>Flyer</span>` : ''}</div>
+        <p class="muted small center">Every arrow placed against the spot it was aimed at. Darker patches are where arrows pile up. The cross is the center of all of them.${F.range === 'pins' ? ` Since ${fmtDay(lastPin.at)}.` : ''}</p>
         ${statsBlock(sum)}
       </section>
       ${rule('Spot by Spot')}
@@ -768,7 +811,7 @@ SCREENS.patterns = {
       ${rule('Session by Session')}
       <section class="parchment">
         <h4>Miss and group size</h4>
-        <div class="legend"><span><i class="line" style="background:${th().series.miss}"></i>Average miss</span><span><i class="line dash" style="color:${th().series.spread}"></i>Group size</span><span><i class="flagkey">⚑</i>Pins set</span></div>
+        <div class="legend"><span><i class="line" style="background:${th().series.miss}"></i>Average miss</span><span><i class="line dash" style="color:${th().series.spread}"></i>Group size</span><span><i class="flagkey">⚑</i>Set pins</span></div>
         <figure class="trend"><canvas id="trend-miss"></canvas><div class="tip" hidden></div></figure>
         <p class="muted small">Lower is better for both. When the group is small but the miss stays large, the arrows are landing together in the wrong place: time to move the sight.</p>
         <h4>Where the group sits</h4>
@@ -779,7 +822,7 @@ SCREENS.patterns = {
       ` : `<p class="empty">${D.sessions.some((x) => x.ends.length) ? 'No arrows match these filters.' : 'No arrows here yet. Shoot an end to see your patterns.'}</p>`}
       ${rule('Pin Adjustments')}
       <div class="chronicle">${D.pins.length ? [...D.pins].reverse().map(pinRow).join('') : '<p class="empty">None marked yet.</p>'}</div>
-      <button class="btn moss" data-act="pin-sheet">⚑ Mark pins set</button>
+      <button class="btn moss" data-act="pin-sheet">⚑ Set pins</button>
     </main>`;
   },
   mount() {
@@ -912,8 +955,8 @@ SCREENS.settings = {
 const SHEETS = {
   pin() {
     const now = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16);
-    return `<h3>⚑ Pins set</h3>
-      <p class="muted small">Mark when you move your sight pins. It shows as a flag on your sessions and trends, and you can filter to “since pins set”.</p>
+    return `<h3>⚑ Set pins</h3>
+      <p class="muted small">Mark when you move your sight pins. It shows as a flag on your sessions and trends, and you can filter to “since set pins”.</p>
       <label class="field"><span>When</span><input type="datetime-local" id="pin-at" value="${now}"></label>
       <label class="field"><span>What changed <i>(optional)</i></span><textarea id="pin-note" placeholder="e.g. 20 yd pin up two clicks, left one"></textarea></label>
       <div class="frow"><button class="btn plain" data-act="close-sheet">Cancel</button><span class="grow"></span><button class="btn gold" data-act="save-pin">Save</button></div>`;
@@ -1078,7 +1121,9 @@ const ACT = {
     go('mark');
   },
   'cancel-end'() {
-    if (W.dirty && !confirm('Leave without saving this end?')) return;
+    if (V.name === 'mark') return saveEnd();   // the end is kept, as it is
+    // Lining up a new photo that has no arrows yet: nothing is saved until marking starts.
+    if (!W.endId && !confirm('Leave without keeping this photo?')) return;
     const id = W.sessionId;
     W = null;
     go('session', { id });
@@ -1097,6 +1142,7 @@ const ACT = {
     W.flatH = alignH();
     W.photoChanged = true;
     W.hasPhoto = true;
+    W.dirty = true;
     if (before) {
       const back = homography(W.align.pts, W.face.refs[W.align.by]);
       W.arrows.forEach((a, i) => { [a.x, a.y] = apply(back, before[i][0], before[i][1]); });
@@ -1114,6 +1160,7 @@ const ACT = {
   },
   suggest: () => runSuggest(false),
   'arrow-spot'(el) {
+    remember();
     const a = W.arrows.find((q) => q.id === W.selected);
     if (!el.dataset.key) { a.locked = false; } else { a.locked = true; a.spot = el.dataset.key; }
     W.dirty = true;
@@ -1121,6 +1168,7 @@ const ACT = {
     refreshMark();
   },
   'arrow-flyer'() {
+    remember();
     const a = W.arrows.find((q) => q.id === W.selected);
     a.flyer = !a.flyer;
     a.suggested = false;
@@ -1128,6 +1176,7 @@ const ACT = {
     refreshMark();
   },
   'arrow-remove'() {
+    remember();
     W.arrows = W.arrows.filter((q) => q.id !== W.selected);
     W.selected = null;
     W.dirty = true;
@@ -1135,9 +1184,20 @@ const ACT = {
     refreshMark();
   },
   'arrow-done'() { W.selected = null; refreshMark(); },
+  undo() {
+    const prev = W.undo?.pop();
+    if (!prev) return;
+    W.arrows = prev;
+    W.selected = null;
+    W.dirty = true;
+    refreshMark();
+  },
   'save-end': () => saveEnd(),
   async 'del-end'() {
     if (!confirm('Delete this end? This can’t be undone.')) return;
+    clearTimeout(autosaveTimer);
+    W.deleted = true;
+    await saveChain;
     const s = sessionById(W.sessionId);
     const e = s.ends.find((x) => x.id === W.endId);
     if (e?.photoId) await db.del('photos', e.photoId);
@@ -1225,41 +1285,61 @@ function debounce(fn, ms) {
   return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); };
 }
 
-async function saveEnd() {
-  if (!W || W.saving) return;
-  W.saving = true;
-  const btn = document.querySelector('[data-act="save-end"]');
-  if (btn) { btn.disabled = true; btn.textContent = 'Saving…'; }
-  const s = sessionById(W.sessionId);
-  const f = W.face;
-  const arrows = W.arrows.map(({ id, x, y, spot, locked, flyer }) => ({ id, x, y, spot, locked, flyer }));
-  let photoId = W.photoId || null;
-  if (W.src && W.photoChanged) {
-    photoId ||= uid();
-    const orig = await toBlob(shrink(W.src, 1600), 0.8);
-    const flat = await toBlob(W.flat, 0.85);
-    await db.put('photos', { id: photoId, flat, orig });
+async function writeEnd(w) {
+  if (!w || w.deleted) return null;
+  const s = sessionById(w.sessionId);
+  if (!s) return null;
+  const existing = s.ends.find((e) => e.id === w.endId);
+  const arrows = w.arrows.map(({ id, x, y, spot, locked, flyer }) => ({ id, x, y, spot, locked, flyer }));
+  if (!existing && !arrows.length) return null;   // nothing worth keeping yet
+  w.dirty = false;
+  w.saving = true;
+  if (W === w) showMarkCount();
+  const f = w.face;
+  if (w.src && w.photoChanged) {
+    w.photoChanged = false;
+    w.photoId ||= uid();
+    const orig = await toBlob(shrink(w.src, 1600), 0.8);
+    const flat = await toBlob(w.flat, 0.85);
+    await db.put('photos', { id: w.photoId, flat, orig });
   }
   // Small picture for the list of ends.
   const tw = 220, th = Math.round((tw * f.height) / f.width);
   const t = document.createElement('canvas');
   t.width = tw; t.height = th;
   const tc = t.getContext('2d');
-  tc.drawImage(W.flat, 0, 0, tw, th);
+  tc.drawImage(w.flat, 0, 0, tw, th);
   const k = tw / f.width;
   arrows.forEach((a) => drawMark(tc, a.x * k, a.y * k, 1, { color: spotColor(a.spot), flyer: a.flyer, size: 5 }));
   const thumb = t.toDataURL('image/jpeg', 0.72);
 
-  const existing = s.ends.find((e) => e.id === W.endId);
-  const align = W.align && W.src ? { by: W.align.by, pts: W.align.pts, w: W.src.width, h: W.src.height } : existing?.align || null;
-  const end = { id: W.endId || uid(), at: existing?.at || Date.now(), photoId, align, arrows, thumb };
-  if (existing) s.ends[s.ends.indexOf(existing)] = end; else s.ends.push(end);
+  const now = s.ends.find((e) => e.id === w.endId);   // may have appeared while the photo encoded
+  const align = w.align && w.src ? { by: w.align.by, pts: w.align.pts, w: w.src.width, h: w.src.height } : now?.align || null;
+  const end = { id: w.endId || uid(), at: now?.at || Date.now(), photoId: w.photoId || null, align, arrows, thumb };
+  if (w.deleted) { w.saving = false; return null; }
+  if (now) s.ends[s.ends.indexOf(now)] = end; else s.ends.push(end);
+  w.endId = end.id;
   s.closedAt = null;
   await db.put('sessions', s);
-  const n = s.ends.indexOf(end) + 1;
+  w.saving = false;
+  if (W === w) { if (!now) refreshMark(); else showMarkCount(); }   // first save: show Delete
+  return end;
+}
+
+// "Save end" and the close button: finish any save, then back to the session.
+async function saveEnd() {
+  if (!W || W.leaving) return;
+  W.leaving = true;
+  const btn = document.querySelector('[data-act="save-end"]');
+  if (btn) { btn.disabled = true; btn.textContent = 'Saving…'; }
+  const w = W;
+  if (w.dirty || w.saving || w.photoChanged) await persistEnd();
+  else await saveChain;
+  const s = sessionById(w.sessionId);
+  const n = s.ends.findIndex((e) => e.id === w.endId) + 1;
   W = null;
   go('session', { id: s.id });
-  toast(`End ${n} saved.`);
+  if (n) toast(`End ${n} saved.`);
 }
 
 function shrink(canvas, max) {

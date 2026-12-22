@@ -37,8 +37,10 @@ After the first visit it works offline. When you push changes, bump
 4. **Mark the arrows:** with *Auto-suggest* on (Settings), the arrows it found
    appear dashed for you to check. Tap to add, drag to fix, tap an arrow to
    **call it a flyer** or say which spot it was aimed at.
-5. **⚑ Pins set** marks a sight adjustment at that moment. Flags show on the
-   session list and trend charts; Patterns can filter to "since pins set".
+   Each end is saved automatically as you mark it, and **↶ Undo** takes back
+   the last change.
+5. **⚑ Set pins** marks a sight adjustment at that moment. Flags show on the
+   session list and trend charts; Patterns can filter to "since set pins".
 
 ## Looks
 

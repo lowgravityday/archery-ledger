@@ -262,68 +262,34 @@ export function drawPattern(canvas, pts, { size = 300, units = 'in', mode = 'abs
   return { R };
 }
 
-// Heat map: one hue (ember), pale to dark with density.
+// Heat map: every hit as a dot.
+// Every arrow as its own small dot. Slightly see-through, so where arrows
+// pile up the dots darken, without the smoothing a cloud adds.
 export function drawHeat(canvas, pts, { size = 320, units = 'in', mode = 'abs', bias = null } = {}) {
   const ctx = sizeCanvas(canvas, size, size);
   const R = extentOf(pts, mode);
   const { c, k } = frame(ctx, size, R, { units, mode });
   if (!pts.length) return { R };
-  const G = 120, cell = size / G;
-  const grid = new Float32Array(G * G);
-  const sigma = Math.max(size * 0.035, (size * 0.11) * Math.pow(pts.length, -0.2));
-  const s2 = 2 * sigma * sigma, reach = Math.ceil((sigma * 3) / cell);
+  const [r, g, b] = T.heat[T.heat.length - 2][1];
+  const rad = Math.max(2, size * 0.0085);
   for (const p of pts) {
     const f = mode === 'rel' ? 1 / p.r : 1;
     const x = c + p.dx * f * k, y = c - p.dy * f * k;
-    const gi = Math.floor(x / cell), gj = Math.floor(y / cell);
-    for (let j = gj - reach; j <= gj + reach; j++) {
-      if (j < 0 || j >= G) continue;
-      for (let i = gi - reach; i <= gi + reach; i++) {
-        if (i < 0 || i >= G) continue;
-        const dx = (i + 0.5) * cell - x, dy = (j + 0.5) * cell - y;
-        grid[j * G + i] += Math.exp(-(dx * dx + dy * dy) / s2);
-      }
+    ctx.beginPath();
+    ctx.arc(x, y, rad, 0, Math.PI * 2);
+    if (p.flyer) {
+      ctx.lineWidth = 1.4; ctx.strokeStyle = T.flyer; ctx.stroke();
+    } else {
+      ctx.fillStyle = `rgba(${r},${g},${b},0.6)`; ctx.fill();
     }
   }
-  let max = 0;
-  for (const v of grid) if (v > max) max = v;
-  const img = ctx.createImageData(G, G);
-  for (let i = 0; i < G * G; i++) {
-    const t = grid[i] / max;
-    const [r, g, b, a] = ember(t);
-    img.data[i * 4] = r; img.data[i * 4 + 1] = g; img.data[i * 4 + 2] = b; img.data[i * 4 + 3] = a;
-  }
-  const tmp = document.createElement('canvas');
-  tmp.width = G; tmp.height = G;
-  tmp.getContext('2d').putImageData(img, 0, 0);
-  ctx.imageSmoothingEnabled = true;
-  ctx.drawImage(tmp, 0, 0, size, size);
-  // Redraw the cross hairs over the color.
-  ctx.strokeStyle = T.reticle ? T.ruleStrong : 'rgba(42,29,18,0.35)';
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  ctx.moveTo(c, 8); ctx.lineTo(c, size - 8);
-  ctx.moveTo(8, c); ctx.lineTo(size - 8, c);
-  ctx.stroke();
   biasMark(ctx, c, k, bias, R, mode, pts[0]?.r || 1);
   return { R };
 }
 
-// Sequential ramp in one hue, from the theme: faint to strong.
-function ember(t) {
-  const H = T.heat;
-  for (let i = 1; i < H.length; i++) {
-    if (t <= H[i][0]) {
-      const [t0, a] = H[i - 1], [t1, b] = H[i];
-      const f = (t - t0) / (t1 - t0);
-      return a.map((v, j) => Math.round(v + (b[j] - v) * f));
-    }
-  }
-  return H[H.length - 1][1];
-}
-export function heatCss() {
-  const stops = T.heat.map(([t, [r, g, b, a]]) => `rgba(${r},${g},${b},${(a / 255).toFixed(2)}) ${Math.round(t * 100)}%`);
-  return `linear-gradient(90deg, ${stops.join(', ')})`;
+export function dotCss() {
+  const [r, g, b] = T.heat[T.heat.length - 2][1];
+  return `rgb(${r},${g},${b})`;
 }
 
 // ---------- The face with arrows where they landed ----------
