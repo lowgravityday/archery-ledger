@@ -88,7 +88,7 @@ the default (`themeChosen` in settings). `tools/make_camo.py` redraws `css/camo.
   (`tests/fake.js`). `tests/seed.js` fills a *test* browser with made-up
   sessions for previewing screens. It erases what's there first, so never
   run it against the copy you use for real.
-- `tools/make_icons.py`: redraws the home-screen icons.
+- `tools/make_icons.swift`: redraws the home-screen icons from the shield in `js/app.js`.
 
 ## Stats
 

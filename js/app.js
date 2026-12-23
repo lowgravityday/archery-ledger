@@ -12,7 +12,7 @@ import * as db from './store.js';
 import * as terrain from './terrain.js';
 import { pinShift, levelDistance } from './ballistics.js';
 
-const APP_VERSION = '1.19';
+const APP_VERSION = '1.20';
 const appEl = document.getElementById('app');
 const sheetEl = document.getElementById('sheet');
 
