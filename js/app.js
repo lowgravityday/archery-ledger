@@ -12,7 +12,7 @@ import * as db from './store.js';
 import * as terrain from './terrain.js';
 import { pinShift, levelDistance } from './ballistics.js';
 
-const APP_VERSION = '1.20';
+const APP_VERSION = '1.21';
 const appEl = document.getElementById('app');
 const sheetEl = document.getElementById('sheet');
 
@@ -171,7 +171,7 @@ async function boot() {
   D.targets = targets.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
   Object.assign(D.settings, settings || {});
   if (!D.targets.length) {
-    const t = { ...defaultTarget('five-corner'), name: 'Five-spot practice face', createdAt: Date.now() };
+    const t = { ...starterTarget(), createdAt: Date.now() };
     await db.put('targets', t);
     D.targets.push(t);
   }
@@ -185,6 +185,12 @@ async function boot() {
 }
 
 // ---------- Helpers ----------
+// The target a new install begins with.
+const starterTarget = () => ({ ...defaultTarget('five-corner'), name: 'Five-spot practice face' });
+const isStarter = (t) => {
+  const bare = (x) => JSON.stringify({ ...x, id: 0, createdAt: 0 });
+  return bare(t) === bare({ ...starterTarget(), createdAt: 0 });
+};
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmtDay = (t) => new Date(t).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: new Date(t).getFullYear() === new Date().getFullYear() ? undefined : 'numeric' });
 const fmtShort = (t) => new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
@@ -2025,12 +2031,24 @@ const CHANGE = {
       const data = JSON.parse(await file.text());
       // Backups made before the rename say 'greenwood-ledger'; both restore.
       if (data.app !== 'archery-ledger' && data.app !== 'greenwood-ledger') throw new Error('That isn’t an Archery Ledger backup.');
-      if (!confirm(`Import ${plural(data.sessions.length, 'session')} and ${plural(data.pins.length, 'pin mark')}? Anything with the same id here is replaced.`)) return;
+      if (!confirm(`Import ${plural(data.sessions.length, 'session')} and ${plural(data.pins.length, 'pin mark')}? Anything with the same id here is replaced${data.settings ? ', and your settings are set to the ones in the backup' : ''}.`)) return;
       for (const s of data.sessions) await db.put('sessions', s);
       for (const p of data.pins) await db.put('pins', p);
       for (const t of data.targets) await db.put('targets', t);
+      // A new install's own starter target would only double up with the backup's.
+      const [only] = D.targets;
+      if (!D.sessions.length && D.targets.length === 1 && isStarter(only) && data.targets.length && !data.targets.some((t) => t.id === only.id)) {
+        await db.del('targets', only.id);
+      }
       for (const [id, ph] of Object.entries(data.photos || {})) {
         await db.put('photos', { id, flat: await dataURLToBlob(ph.flat), orig: ph.orig ? await dataURLToBlob(ph.orig) : null });
+      }
+      if (data.settings) {
+        // The backup's settings win; places saved only on this device are kept.
+        const from = data.settings.places || [];
+        const mine = places().filter((p) => !from.some((q) => q.id === p.id));
+        Object.assign(D.settings, data.settings, { places: [...from, ...mine] });
+        await saveSettings();
       }
       location.reload();
     } catch (e) {
